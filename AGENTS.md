@@ -10,7 +10,7 @@ Code review remains available as `mode: "review"`. The image-scoring usage this 
 2. Enable MCP: project [`.cursor/mcp.json`](.cursor/mcp.json) and/or global `~/.cursor/mcp.json` with `synthet-agent-swarm`
 3. Reload MCP in Cursor (Settings -> Tools & MCP)
 
-MCP tools: `swarm_search`, `swarm_run`, `swarm_sessions`, `swarm_panel`, `swarm_decide`, `swarm_choice`, `swarm_score`, `swarm_noul`, `swarm_system_one`. See [docs/api.md](docs/api.md).
+MCP tools: `swarm_search`, `swarm_run`, `swarm_sessions`, `swarm_panel`, `swarm_decide`, `swarm_choice`, `swarm_score`, `swarm_noul`, `swarm_system_one`, `swarm_structured`. See [docs/api.md](docs/api.md).
 
 ## Cursor integration map
 

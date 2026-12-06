@@ -29,7 +29,7 @@ Writes stay off. Never set `allowWrites: true`.
 5. Read each row's `outcome` before its summary. Only `ok` is a complete reply; `permission_denied` and `soft_denied` replies may be missing what the harness was not allowed to read. Exit 0 alone proves nothing.
 6. Read `.agent-runs/` and summarize. Code-review findings use severity blocker, high, medium, low, or nit. Agreement is not a human label. Do not apply patches unless the user asks.
 
-Typed text questions use `swarm_choice`, `swarm_score`, `swarm_noul`, or `swarm_system_one`. `swarm_decide` is the same engine with a looser question shape. These do not call the paid Jev service.
+Typed text questions use `swarm_choice`, `swarm_score`, `swarm_noul`, or `swarm_system_one`. `swarm_decide` is the same engine with a looser question shape. `swarm_structured` takes your own strict JSON Schema instead. These do not call the paid Jev service. Each request compiles to one strict JSON Schema that claude, codex, ant and agy receive natively; every reply is validated locally and a malformed one fails the vote.
 
 ## Sessions
 

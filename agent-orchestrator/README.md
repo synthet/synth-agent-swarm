@@ -49,6 +49,7 @@ Reload MCP in Cursor, then use tools:
 - `swarm_run` — `{ "task": "...", "files": ["blind/a.jpg"], "harnesses": ["codex", "agy"], "dryRun": true }`
 - `swarm_panel` — `{ "task": "...", "items": [{ "id": "a", "files": ["blind/a.jpg"] }], "dryRun": true }`
 - `swarm_decide`, `swarm_choice`, `swarm_score`, `swarm_noul`, `swarm_system_one` — typed text questions on a local harness. Not the paid Jev service
+- `swarm_structured` — one judgement whose reply must match your strict JSON Schema
 
 **Cursor workflow:** skill [`.cursor/skills/subagent-review`](../.cursor/skills/subagent-review/SKILL.md), slash commands in [`.cursor/commands/`](../.cursor/commands/), index [AGENTS.md](../AGENTS.md).
 
@@ -72,6 +73,7 @@ npm start
 | `swarm_score` | One score. Criteria is an ordered list |
 | `swarm_noul` | One yes/no probability |
 | `swarm_system_one` | Several of those three questions on one state |
+| `swarm_structured` | One judgement validated against your strict JSON Schema |
 
 Field shapes are in [docs/api.md](../docs/api.md). The CLI `run` and `swarm` commands remain for a terminal. MCP no longer registers `detect_subagents`, `run_subagent`, or `run_judge_swarm`.
 

@@ -14,6 +14,7 @@ import {
   swarmSystemOneTool,
 } from "./swarmJev.js";
 import { swarmSessionsInputSchema, swarmSessionsTool } from "./swarmSessions.js";
+import { swarmStructuredInputSchema, swarmStructuredTool } from "./swarmStructured.js";
 
 export const TOOL_NAMES = [
   "swarm_search",
@@ -25,6 +26,7 @@ export const TOOL_NAMES = [
   "swarm_score",
   "swarm_noul",
   "swarm_system_one",
+  "swarm_structured",
 ] as const;
 
 const READ_ONLY = {
@@ -77,7 +79,7 @@ export function registerSwarmTools(server: McpServer): void {
     "swarm_decide",
     {
       description:
-        "Fast, zero-tool Jev-compatible structured decision engine (noul, choice, score) over lightweight flash coding models (Haiku 5.5, GPT-6 Luna, Composer 2.5, Gemini 3.8 Flash). Ideal for coin-flip permission adjudication and typed semantic routing.",
+        "Fast, zero-tool Jev-compatible structured decision engine (noul, choice, score) over lightweight flash coding models (Haiku 5.5, GPT-6 Luna, Composer 2.5, Gemini 3.8 Flash). One strict JSON Schema per request is passed natively to claude, codex, ant and agy and every reply is validated locally; malformed replies fail instead of being repaired. Choice and score need non-empty criteria.",
       inputSchema: swarmDecideInputSchema.shape,
       annotations: READ_ONLY,
     },
@@ -149,6 +151,22 @@ export function registerSwarmTools(server: McpServer): void {
       const parsed = swarmSystemOneInputSchema.safeParse(input);
       if (!parsed.success) return textResult(invalidArguments(parsed.error.flatten()), true);
       const result = await swarmSystemOneTool(parsed.data);
+      return textResult(result, !result.ok);
+    },
+  );
+
+  server.registerTool(
+    "swarm_structured",
+    {
+      description:
+        "One zero-tool judgement whose reply must match your JSON Schema (portable strict subset: one type per node, every property required, additionalProperties false, enum/const/items and range keywords). Passed natively where the harness supports it and validated locally. Votes report structuredVia and a typed failure. Schema-valid output authorizes nothing.",
+      inputSchema: swarmStructuredInputSchema.shape,
+      annotations: READ_ONLY,
+    },
+    async (input) => {
+      const parsed = swarmStructuredInputSchema.safeParse(input);
+      if (!parsed.success) return textResult(invalidArguments(parsed.error.flatten()), true);
+      const result = await swarmStructuredTool(parsed.data);
       return textResult(result, !result.ok);
     },
   );

@@ -6,6 +6,7 @@ import {
   LIGHTWEIGHT_MODELS,
   normalizeAnswers,
   resolveLightweightModel,
+  swarmDecideInputSchema,
   swarmDecideTool,
 } from "./swarmDecide.js";
 import type { HarnessObservation } from "../harness/registry.js";
@@ -38,7 +39,7 @@ describe("swarmDecide", () => {
     });
   });
 
-  it("normalizes noul, choice, and score answers and aggregates multi-harness votes", () => {
+  it("normalizes indexed answers and aggregates multi-harness votes", () => {
     const questions = {
       in_scope: { type: "noul" as const, instructions: "In scope?" },
       action: { type: "choice" as const, criteria: ["allow", "ask"] },
@@ -47,16 +48,16 @@ describe("swarmDecide", () => {
 
     const parsed1 = {
       answers: {
-        in_scope: { type: "noul", noul: 0.9, explanation: "ok" },
-        action: { type: "choice", choice: "allow", confidence: 0.85, probabilities: { allow: 0.85, ask: 0.15 } },
-        risk: { type: "score", score: 0, confidence: 0.9, probabilities: { "0": 0.9 } },
+        q0: { p: 0.9, why: "ok" },
+        q1: { choice: 0, probs: { o0: 0.85, o1: 0.15 }, why: "safe" },
+        q2: { score: 0, probs: { s0: 0.9, s1: 0.1, s2: 0 }, why: "low" },
       },
     };
     const parsed2 = {
       answers: {
-        in_scope: { type: "noul", noul: 0.96, explanation: "safe" },
-        action: { type: "choice", choice: "allow", confidence: 0.95, probabilities: { allow: 0.95, ask: 0.05 } },
-        risk: { type: "score", score: 0, confidence: 0.8, probabilities: { "0": 0.8 } },
+        q0: { p: 0.96, why: "safe" },
+        q1: { choice: 0, probs: { o0: 0.95, o1: 0.05 }, why: "safe" },
+        q2: { score: 0, probs: { s0: 0.8, s1: 0.2, s2: 0 }, why: "low" },
       },
     };
 
@@ -64,11 +65,12 @@ describe("swarmDecide", () => {
     const norm2 = normalizeAnswers(parsed2, questions);
     expect(norm1).not.toBeNull();
     expect(norm2).not.toBeNull();
+    expect(normalizeAnswers({ answers: { in_scope: { noul: 0.9 } } }, questions)).toBeNull();
 
     const agg = aggregateVotes(
       [
-        { harness: "claude", model: "haiku", ok: true, durationMs: 100, commandPreview: "claude", answers: norm1! },
-        { harness: "codex", model: "gpt-6-luna", ok: true, durationMs: 120, commandPreview: "codex", answers: norm2! },
+        { harness: "claude", model: "haiku", ok: true, durationMs: 100, commandPreview: "claude", structuredVia: "native", answers: norm1! },
+        { harness: "codex", model: "gpt-6-luna", ok: true, durationMs: 120, commandPreview: "codex", structuredVia: "native", answers: norm2! },
       ],
       questions,
     );
@@ -76,6 +78,40 @@ describe("swarmDecide", () => {
     expect(agg.in_scope).toEqual({ type: "noul", noul: 0.93, explanation: "ok | safe" });
     expect((agg.action as { choice: string }).choice).toBe("allow");
     expect((agg.risk as { score: number }).score).toBe(0);
+  });
+
+  it("aggregates scores to a weighted-median integer index", () => {
+    const questions = { risk: { type: "score" as const, criteria: ["0", "1", "2", "3"] } };
+    const vote = (score: number, probabilities: Record<string, number>) => ({
+      harness: "claude" as const, model: "m", ok: true, durationMs: 0, commandPreview: "", structuredVia: "native" as const,
+      answers: { risk: { type: "score" as const, score, confidence: probabilities[String(score)], probabilities } },
+    });
+    const agg = aggregateVotes(
+      [vote(1, { "0": 0, "1": 1, "2": 0, "3": 0 }), vote(2, { "0": 0, "1": 0, "2": 1, "3": 0 })],
+      questions,
+    );
+    const risk = agg.risk as { score: number; confidence: number };
+    expect(Number.isInteger(risk.score)).toBe(true);
+    expect(risk.score).toBe(1);
+    expect(risk.confidence).toBe(0.5);
+  });
+
+  it("defaults to a 30 s timeout, which fits the claude CLI", () => {
+    const parsed = swarmDecideInputSchema.parse({ state: "x", questions: { n: { type: "noul" } } });
+    expect(parsed.timeoutMs).toBe(30000);
+  });
+
+  it("requires criteria for choice and score questions", () => {
+    expect(swarmDecideInputSchema.safeParse({ state: "x", questions: { c: { type: "choice" } } }).success).toBe(false);
+    expect(swarmDecideInputSchema.safeParse({ state: "x", questions: { s: { type: "score", criteria: [] } } }).success).toBe(false);
+    expect(swarmDecideInputSchema.safeParse({ state: "x", questions: { n: { type: "noul" } } }).success).toBe(true);
+  });
+
+  it("prompts with the same indexes the schema uses", () => {
+    const prompt = buildDecisionPrompt("{}", { pick: { type: "choice", criteria: { allow: "Run", deny: "Stop" } } });
+    expect(prompt).toContain('q0 (question "pick", choice)');
+    expect(prompt).toContain("0 = allow: Run");
+    expect(prompt).toContain('"probs":{"o0":"<0..1>","o1":"<0..1>"}');
   });
 
   it("supports dryRun execution across mocked observations", async () => {
@@ -126,6 +162,10 @@ describe("swarmDecide", () => {
 
     expect(res.ok).toBe(true);
     expect(res.model).toBe("claude:haiku");
+    expect(res.schemaVersion).toBe("swarm-decide/2");
+    expect(res.requestId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(res.votes[0]).toMatchObject({ structuredVia: "native" });
+    expect(res.votes[0].commandPreview).toContain("--json-schema");
     expect((res.answers.in_scope as { noul: number }).noul).toBeGreaterThan(0.9);
   });
 });

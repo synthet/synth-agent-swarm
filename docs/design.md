@@ -28,7 +28,7 @@ flowchart LR
   store --> votes[agreeVotes]
 ```
 
-`swarm_panel` is the same run wrapped around a frozen item manifest. `swarm_decide`, `swarm_choice`, `swarm_score`, `swarm_noul`, and `swarm_system_one` answer typed text questions on a local harness. They do not call the paid Jev service.
+`swarm_panel` is the same run wrapped around a frozen item manifest. `swarm_decide`, `swarm_choice`, `swarm_score`, `swarm_noul`, and `swarm_system_one` answer typed text questions on a local harness. They do not call the paid Jev service. `swarm_structured` runs the same path with a caller-supplied strict JSON Schema. Both pass the schema natively where a harness supports it and validate every reply locally.
 
 ## Modules
 

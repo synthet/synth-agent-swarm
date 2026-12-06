@@ -1,0 +1,9 @@
+POST "https://api.anthropic.com/v1/messages": 400 Bad Request
+{
+  "type": "error",
+  "error": {
+    "type": "invalid_request_error",
+    "message": "output_config.format.schema: For 'object' type, 'additionalProperties' must be explicitly set to false"
+  },
+  "request_id": "redacted"
+}

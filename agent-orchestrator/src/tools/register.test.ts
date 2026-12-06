@@ -25,6 +25,7 @@ describe("tool contract", () => {
       "swarm_score",
       "swarm_noul",
       "swarm_system_one",
+      "swarm_structured",
     ]);
   });
 

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { HarnessObservation, SwarmError } from "../harness/registry.js";
 import {
+  DECIDE_DEFAULT_TIMEOUT_MS,
   swarmDecideTool,
   type StructuredAnswer,
   type SwarmDecideInput,
@@ -80,6 +81,8 @@ export const swarmSystemOneInputSchema = z.object({
 });
 
 export interface SwarmJevResult {
+  schemaVersion: string;
+  requestId: string;
   model: string | null;
   answers: Record<string, StructuredAnswer>;
   votes: SwarmDecideResponse["votes"];
@@ -87,13 +90,19 @@ export interface SwarmJevResult {
 
 export type SwarmJevResponse =
   | { ok: true; result: SwarmJevResult }
-  | { ok: false; error?: SwarmError; votes: SwarmDecideResponse["votes"] };
+  | { ok: false; requestId: string; error?: SwarmError; votes: SwarmDecideResponse["votes"] };
 
 export function toJevEnvelope(result: SwarmDecideResponse): SwarmJevResponse {
-  if (!result.ok) return { ok: false, error: result.error, votes: result.votes };
+  if (!result.ok) return { ok: false, requestId: result.requestId, error: result.error, votes: result.votes };
   return {
     ok: true,
-    result: { model: result.model, answers: result.answers, votes: result.votes },
+    result: {
+      schemaVersion: result.schemaVersion,
+      requestId: result.requestId,
+      model: result.model,
+      answers: result.answers,
+      votes: result.votes,
+    },
   };
 }
 
@@ -123,7 +132,7 @@ async function decideOne(
     questions: { [input.question_id]: spec },
     model: input.model,
     harnesses: input.harnesses,
-    timeoutMs: input.timeoutMs ?? 6000,
+    timeoutMs: input.timeoutMs ?? DECIDE_DEFAULT_TIMEOUT_MS,
     dryRun: input.dryRun ?? false,
   }, observations));
 }
@@ -158,7 +167,7 @@ export function swarmSystemOneTool(
     questions: input.questions,
     model: input.model,
     harnesses: input.harnesses,
-    timeoutMs: input.timeoutMs ?? 6000,
+    timeoutMs: input.timeoutMs ?? DECIDE_DEFAULT_TIMEOUT_MS,
     dryRun: input.dryRun ?? false,
   }, observations).then(toJevEnvelope);
 }

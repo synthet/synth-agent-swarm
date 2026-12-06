@@ -31,9 +31,12 @@ export function antMessagesArgv(
   return argv;
 }
 
-/** User message only. Model and max_tokens stay flags so they win over this body. */
-export function antMessagesStdin(prompt: string): string {
-  return JSON.stringify({ messages: [{ role: "user", content: prompt }] });
+/**
+ * User message, plus optional body fields such as output_config. Model and
+ * max_tokens stay flags so they win over this body.
+ */
+export function antMessagesStdin(prompt: string, extra?: Record<string, unknown>): string {
+  return JSON.stringify({ ...extra, messages: [{ role: "user", content: prompt }] });
 }
 
 export async function runAnt(

@@ -6,7 +6,7 @@ Votes are evidence. A field is agreed only when at least two judges share a stri
 
 Only successful harness results vote. Strict majority means more than half of valid answers to that item and field, with at least two identical votes; a 2–1–1 split is disputed. Failed stdout is retained as diagnostic evidence. Aliases resolving to the same harness launch it once.
 
-Registered tools: `swarm_search`, `swarm_run`, `swarm_sessions`, `swarm_panel`, `swarm_decide`, `swarm_choice`, `swarm_score`, `swarm_noul`, `swarm_system_one`.
+Registered tools: `swarm_search`, `swarm_run`, `swarm_sessions`, `swarm_panel`, `swarm_decide`, `swarm_choice`, `swarm_score`, `swarm_noul`, `swarm_system_one`, `swarm_structured`.
 
 ## swarm_search
 
@@ -149,11 +149,30 @@ Fast, zero-tool Jev-compatible structured decision engine (`noul`, `choice`, `sc
 | Field | Role |
 |---|---|
 | `state` | JSON object or string to evaluate as untrusted data (automatically secret-redacted). |
-| `questions` | Map of question IDs to `{ type: "noul" \| "choice" \| "score", instructions?: string, criteria?: string[] \| Record<string, string> }`. |
-| `harnesses` | Optional array of harness IDs. Defaults to fastest available one-shot CLI harness; multiple harnesses run in parallel and aggregate probabilities. |
+| `questions` | Map of question IDs to `{ type: "noul" \| "choice" \| "score", instructions?: string, criteria?: string[] \| Record<string, string> }`. `choice` and `score` need non-empty `criteria`. |
+| `harnesses` | Optional array of harness IDs. Defaults to the first available of `claude`, `codex`, `ant`, `agy`, `cursor`, `grok`, `gemini`. Several harnesses run in parallel and aggregate. |
 | `model` | Optional model override (defaults to `"lightweight"` per-harness flash model). |
-| `timeoutMs` | Default 6000 ms. |
+| `timeoutMs` | Default 30000 ms, max 60000. The claude CLI alone takes 8–13 s per call. For about 4 s, pass `harnesses: ["ant"]` (paid API). |
 | `dryRun` | Default false. |
+
+### Structured output
+
+Each request compiles to one strict JSON Schema. Property names are indexes (`q0`, `o0`, `s0`), never question ids or labels, so caller text stays out of provider schema caches. Every property is required and every object has `additionalProperties: false`. The prompt lists the same indexes.
+
+| Harness | How the schema is enforced |
+|---|---|
+| `claude` | `--output-format json --json-schema`; reads `structured_output`. Claude Code validates after generation and retries. |
+| `codex` | `exec --output-schema <file> -o <file>`; reads the `-o` file. OpenAI strict mode. |
+| `ant` | `output_config.format` in the request body. Grammar-constrained decoding. |
+| `agy` | `--output-format json --json-schema <file>`; reads `structured_output`. |
+| `grok` | `--output-format json --json-schema`. Reply shape not yet verified live. |
+| `cursor`, `gemini` | Prompt only. |
+
+Every reply is validated locally whatever the transport, and fails closed. A missing or extra key, an index outside the options, a non-integer score, or a value outside [0, 1] fails that vote. Nothing is filled in. Probabilities are renormalised locally, and `confidence` is the probability of the chosen index. If a harness rejects the schema or its flag, the vote retries once in prompt mode within the remaining time. Until restart, the server keeps that schema shape on prompt mode for that harness, or the whole harness when the flag itself is unknown.
+
+The response adds `schemaVersion` (`"swarm-decide/2"`) and `requestId`, which the orchestrator sets. Each vote reports `structuredVia` (`native` or `prompt`), and on failure `failure` is one of `refusal`, `truncated`, `schema_unsupported`, `invalid_output`, `timeout`, `exit`, `auth_required` or `rate_limited`, with `error` as the message. With several valid votes, noul is the mean, choice is confidence-weighted, and score is the probability-weighted median, which is always an integer index.
+
+Model-reported probabilities are not calibrated. A valid answer authorizes nothing.
 
 ## swarm_noul, swarm_choice, swarm_score, swarm_system_one
 
@@ -166,7 +185,40 @@ Same text questions as jev-mcp, answered by a local harness through `swarm_decid
 | `swarm_score` | One score from 0 to N-1. `criteria` is an ordered low-to-high list. |
 | `swarm_system_one` | A non-empty `questions` map of those three types. |
 
-Each single-question tool takes `state`, `instructions`, and optional `question_id` (default `answer`), `model`, `harnesses`, `timeoutMs`, and `dryRun`. A success returns `{ ok: true, result: { model, answers, votes } }`. `instructions` is required. A choice criteria list, a score criteria object, and a question with no instructions are rejected.
+Each single-question tool takes `state`, `instructions`, and optional `question_id` (default `answer`), `model`, `harnesses`, `timeoutMs`, and `dryRun`. A success returns `{ ok: true, result: { schemaVersion, requestId, model, answers, votes } }`. `instructions` is required. A choice criteria list, a score criteria object, and a question with no instructions are rejected.
+
+## swarm_structured
+
+One zero-tool judgement whose reply must match a caller's JSON Schema. It runs through the same harness selection, adapters, fallback and local validation as `swarm_decide`.
+
+| Field | Role |
+|---|---|
+| `state` | JSON object or string, as untrusted data (secret-redacted). |
+| `instructions` | Required task text. |
+| `schema` | Required. Portable strict subset, at most 8 KB (claude carries it in argv twice, and Windows caps a command line near 32K): one `type` per node, every property in `required`, `additionalProperties: false` on every object; `enum`, `const`, `items`, `minimum`, `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems`, `description`, `title`. Anything else, such as `anyOf` or `format`, is rejected before any run. |
+| `harnesses`, `model`, `dryRun` | Optional. |
+| `timeoutMs` | Default 30000, max 120000. |
+
+Range keywords are removed from the copy sent to providers and checked locally. The response is `{ ok, dryRun, schemaVersion: "swarm-structured/1", requestId, durationMs, votes, agreement, note }`. Each vote has `structuredVia`, `value` when valid, and `failure`/`error` otherwise. `agreement` covers enum and boolean leaves outside arrays: a value is agreed only by a strict majority of at least two valid votes. Free text is not aggregated.
+
+Example, the approve/reject/escalate decision:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "decision": { "type": "string", "enum": ["approve", "reject", "escalate"] },
+    "reason": { "type": "string" },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "risks": { "type": "array", "items": { "type": "string" } },
+    "requiresHumanApproval": { "type": "boolean" }
+  },
+  "required": ["decision", "reason", "confidence", "risks", "requiresHumanApproval"],
+  "additionalProperties": false
+}
+```
+
+A schema-valid `approve` is evidence for the caller's own authorization policy. It never authorizes an action.
 
 ## swarm_panel
 

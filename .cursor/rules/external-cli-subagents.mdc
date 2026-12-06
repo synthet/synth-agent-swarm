@@ -15,6 +15,7 @@ External CLI agents are **read-only judges**. `swarm_run` runs one shared judgem
   - `swarm_panel` - manifest workflow. Does not call Jev
   - `swarm_sessions` - runs and harness sessions
   - `swarm_decide`, `swarm_choice`, `swarm_score`, `swarm_noul`, `swarm_system_one` - typed text questions on a local harness. Not the paid Jev service
+  - `swarm_structured` - one judgement whose reply must match your strict JSON Schema. Validated locally; authorizes nothing
 - Server identifier for `CallMcpTool` may be `user-synthet-agent-swarm` or `project-0-synthet-agent-swarm-synthet-agent-swarm`; confirm via enabled MCP / `SERVER_METADATA.json` (`serverName`: `synthet-agent-swarm`).
 - Read tool schemas under `mcps/*/tools/` before calling.
 

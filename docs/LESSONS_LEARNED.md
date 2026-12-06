@@ -49,6 +49,16 @@ old PATH and won't see the agents.
 - Integration: Cursor user MCP `synthet-agent-swarm`, or a project `cli-review`
   key.
 
+## Structured output differs by harness (2026-12-06)
+Every jev-like tool now sends one strict JSON Schema per request, and the enforcement behind it differs by harness:
+- `ant` (`output_config.format`) is the only grammar-constrained path. A short `max_tokens` still truncates mid-object (`stop_reason: max_tokens`), so that is a typed `truncated` failure.
+- `claude -p --json-schema` validates after generation and retries through a `StructuredOutput` tool. It works with `--tools ""`. A `success` subtype without `structured_output` is not an answer.
+- `codex exec --output-schema` is OpenAI strict mode. It rejects a schema without `additionalProperties: false` with `invalid_json_schema` (exit 1). `-o` writes the final message to a file, which is cleaner than scraping stdout.
+- `agy --json-schema` takes a path and returns `structured_output` in its envelope.
+- Cursor's `agent` has no schema flag. On Windows, `agent` may resolve to Grok's `agent.exe`, whose help *does* show `--json-schema`; don't trust that help for Cursor.
+
+Keep schemas index-only (`q0`, `o0`) with every property required. That fits every provider's strict subset and lets the schema cache hit by shape. Validate every reply locally anyway, and fail closed rather than repair.
+
 ## Usage
 Drive live reviews with `/swarm`: `swarm_search`, then `swarm_run` or `swarm_panel`. The older `/check-subagents`, `/run-codex-review`,
 `/run-antigravity-review`, and `/run-subagent-review` commands are compatibility stubs. See backend
