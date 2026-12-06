@@ -185,7 +185,7 @@ Same text questions as jev-mcp, answered by a local harness through `swarm_decid
 | `swarm_score` | One score from 0 to N-1. `criteria` is an ordered low-to-high list. |
 | `swarm_system_one` | A non-empty `questions` map of those three types. |
 
-Each single-question tool takes `state`, `instructions`, and optional `question_id` (default `answer`), `model`, `harnesses`, `timeoutMs`, and `dryRun`. A success returns `{ ok: true, result: { schemaVersion, requestId, model, answers, votes } }`. `instructions` is required. A choice criteria list, a score criteria object, and a question with no instructions are rejected.
+Each single-question tool takes `state`, `instructions`, and optional `question_id` (default `answer`), `model`, `harnesses`, `timeoutMs`, and `dryRun`. A success returns `{ ok: true, result: { schemaVersion, requestId, model, answers, votes } }`. A failure returns `{ ok: false, schemaVersion, requestId, error, votes }`. `instructions` is required. A choice criteria list, a score criteria object, and a question with no instructions are rejected.
 
 ## swarm_structured
 

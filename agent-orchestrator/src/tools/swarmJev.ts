@@ -90,10 +90,18 @@ export interface SwarmJevResult {
 
 export type SwarmJevResponse =
   | { ok: true; result: SwarmJevResult }
-  | { ok: false; requestId: string; error?: SwarmError; votes: SwarmDecideResponse["votes"] };
+  | { ok: false; schemaVersion: string; requestId: string; error?: SwarmError; votes: SwarmDecideResponse["votes"] };
 
 export function toJevEnvelope(result: SwarmDecideResponse): SwarmJevResponse {
-  if (!result.ok) return { ok: false, requestId: result.requestId, error: result.error, votes: result.votes };
+  if (!result.ok) {
+    return {
+      ok: false,
+      schemaVersion: result.schemaVersion,
+      requestId: result.requestId,
+      error: result.error,
+      votes: result.votes,
+    };
+  }
   return {
     ok: true,
     result: {
