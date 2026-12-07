@@ -6,13 +6,31 @@ import { runSubagentInputSchema, runSubagentTool } from "./runSubagent.js";
 import { swarmSearch, swarmSearchInputSchema } from "./swarmSearch.js";
 import { invalidArguments, swarmRunInputSchema, swarmRunTool } from "./swarmRun.js";
 import { swarmDecideInputSchema, swarmDecideTool } from "./swarmDecide.js";
+import {
+  swarmChoiceInputSchema,
+  swarmChoiceTool,
+  swarmNoulInputSchema,
+  swarmNoulTool,
+  swarmScoreInputSchema,
+  swarmScoreTool,
+  swarmSystemOneInputSchema,
+  swarmSystemOneTool,
+} from "./swarmJev.js";
 import { swarmSessionsInputSchema, swarmSessionsTool } from "./swarmSessions.js";
+import { swarmStructuredInputSchema, swarmStructuredTool } from "./swarmStructured.js";
 
 export const TOOL_NAMES = [
   "swarm_search",
   "swarm_run",
-  "swarm_decide",
   "swarm_sessions",
+  "swarm_panel",
+  "swarm_decide",
+  "swarm_choice",
+  "swarm_score",
+  "swarm_noul",
+  "swarm_system_one",
+  "swarm_structured",
+  // Compatibility names still used by callers and by run_subagent safety hooks in other repos.
   "run_judge_panel",
   "detect_subagents",
   "run_subagent",
@@ -69,7 +87,7 @@ export function registerSwarmTools(server: McpServer): void {
     "swarm_decide",
     {
       description:
-        "Fast, zero-tool Jev-compatible structured decision engine (noul, choice, score) over lightweight flash coding models (Haiku 5.5, GPT-6 Luna, Composer 2.5, Gemini 3.8 Flash). Ideal for coin-flip permission adjudication and typed semantic routing.",
+        "Fast, zero-tool Jev-compatible structured decision engine (noul, choice, score) over lightweight flash coding models (Haiku 5.5, GPT-6 Luna, Composer 2.5, Gemini 3.8 Flash). One strict JSON Schema per request is passed natively to claude, codex, ant and agy and every reply is validated locally; malformed replies fail instead of being repaired. Choice and score need non-empty criteria.",
       inputSchema: swarmDecideInputSchema.shape,
       annotations: READ_ONLY,
     },
@@ -77,6 +95,86 @@ export function registerSwarmTools(server: McpServer): void {
       const parsed = swarmDecideInputSchema.safeParse(input);
       if (!parsed.success) return textResult(invalidArguments(parsed.error.flatten()), true);
       const result = await swarmDecideTool(parsed.data);
+      return textResult(result, !result.ok);
+    },
+  );
+
+  server.registerTool(
+    "swarm_noul",
+    {
+      description:
+        "One yes/no probability over a local harness. Not the paid Jev service. Optional criteria is an object.",
+      inputSchema: swarmNoulInputSchema.shape,
+      annotations: READ_ONLY,
+    },
+    async (input) => {
+      const parsed = swarmNoulInputSchema.safeParse(input);
+      if (!parsed.success) return textResult(invalidArguments(parsed.error.flatten()), true);
+      const result = await swarmNoulTool(parsed.data);
+      return textResult(result, !result.ok);
+    },
+  );
+
+  server.registerTool(
+    "swarm_choice",
+    {
+      description:
+        "One choice from a criteria object over a local harness. Not the paid Jev service. Include a no-match option when none may fit.",
+      inputSchema: swarmChoiceInputSchema.shape,
+      annotations: READ_ONLY,
+    },
+    async (input) => {
+      const parsed = swarmChoiceInputSchema.safeParse(input);
+      if (!parsed.success) return textResult(invalidArguments(parsed.error.flatten()), true);
+      const result = await swarmChoiceTool(parsed.data);
+      return textResult(result, !result.ok);
+    },
+  );
+
+  server.registerTool(
+    "swarm_score",
+    {
+      description:
+        "One score on an ordered low-to-high criteria list over a local harness. Not the paid Jev service. Scores run from 0 to N-1.",
+      inputSchema: swarmScoreInputSchema.shape,
+      annotations: READ_ONLY,
+    },
+    async (input) => {
+      const parsed = swarmScoreInputSchema.safeParse(input);
+      if (!parsed.success) return textResult(invalidArguments(parsed.error.flatten()), true);
+      const result = await swarmScoreTool(parsed.data);
+      return textResult(result, !result.ok);
+    },
+  );
+
+  server.registerTool(
+    "swarm_system_one",
+    {
+      description:
+        "Several noul, choice, and score questions on one state, over a local harness. Not the paid Jev service. Images and box questions are not accepted.",
+      inputSchema: swarmSystemOneInputSchema.shape,
+      annotations: READ_ONLY,
+    },
+    async (input) => {
+      const parsed = swarmSystemOneInputSchema.safeParse(input);
+      if (!parsed.success) return textResult(invalidArguments(parsed.error.flatten()), true);
+      const result = await swarmSystemOneTool(parsed.data);
+      return textResult(result, !result.ok);
+    },
+  );
+
+  server.registerTool(
+    "swarm_structured",
+    {
+      description:
+        "One zero-tool judgement whose reply must match your JSON Schema (portable strict subset: one type per node, every property required, additionalProperties false, enum/const/items and range keywords). Passed natively where the harness supports it and validated locally. Votes report structuredVia and a typed failure. Schema-valid output authorizes nothing.",
+      inputSchema: swarmStructuredInputSchema.shape,
+      annotations: READ_ONLY,
+    },
+    async (input) => {
+      const parsed = swarmStructuredInputSchema.safeParse(input);
+      if (!parsed.success) return textResult(invalidArguments(parsed.error.flatten()), true);
+      const result = await swarmStructuredTool(parsed.data);
       return textResult(result, !result.ok);
     },
   );
@@ -97,10 +195,28 @@ export function registerSwarmTools(server: McpServer): void {
   );
 
   server.registerTool(
-    "run_judge_panel",
+    "swarm_panel",
     {
       description:
         "Validate a frozen manifest, run the read-only swarm, and return votes plus a text-only Jev state. Does not call Jev or render images. Blind panels reject extraContext. Votes are not ground truth.",
+      inputSchema: runJudgePanelInputSchema.innerType().shape,
+      annotations: READ_ONLY,
+    },
+    async (input) => {
+      const parsed = runJudgePanelInputSchema.safeParse(input);
+      if (!parsed.success) {
+        return textResult({ ok: false, error: parsed.error.flatten() }, true);
+      }
+      const result = await runJudgePanelTool(parsed.data);
+      return textResult(result, !result.ok);
+    },
+  );
+
+  server.registerTool(
+    "run_judge_panel",
+    {
+      description:
+        "Compatibility name for swarm_panel. Validate a frozen manifest, run the read-only swarm, and return votes plus a text-only Jev state. Does not call Jev or render images. Votes are not ground truth.",
       inputSchema: runJudgePanelInputSchema.innerType().shape,
       annotations: READ_ONLY,
     },

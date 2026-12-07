@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { z } from "zod";
 import { clampTimeout, getWorkspaceRoot, loadConfig } from "../config.js";
 import {
@@ -8,10 +12,25 @@ import {
   type HarnessObservation,
   type SwarmError,
 } from "../harness/registry.js";
+import { antMessagesArgv, antMessagesStdin } from "../runners/ant.js";
 import { buildChildEnv, formatCommandPreview, runCommand } from "../services/commandRunner.js";
+import { classifyOutcome, jsonObjects } from "../services/eventParse.js";
 import { redactSecrets } from "../services/redaction.js";
 import { resolveExecutableOnPath } from "../services/resolveExecutable.js";
-import type { HarnessId } from "../types.js";
+import {
+  DECIDE_SCHEMA_VERSION,
+  compileDecisionSchema,
+  validateDecision,
+  type ChoiceAnswer,
+  type CompiledDecisionSchema,
+  type JsonSchema,
+  type NoulAnswer,
+  type ScoreAnswer,
+  type StructuredAnswer,
+} from "../services/structuredOutput.js";
+import type { CommandRunResult, HarnessId } from "../types.js";
+
+export type { ChoiceAnswer, NoulAnswer, ScoreAnswer, StructuredAnswer } from "../services/structuredOutput.js";
 
 /**
  * October 2026 default lightweight / flash coding models per harness.
@@ -24,15 +43,50 @@ export const LIGHTWEIGHT_MODELS: Record<HarnessId, string> = {
   agy: "gemini-3.8-flash-medium",
   gemini: "gemini-3.8-flash-medium",
   grok: "grok-build-0.1",
+  ant: "claude-haiku-5-5",
 };
 
-export const questionSpecSchema = z.object({
-  type: z.enum(["noul", "choice", "score"]),
-  instructions: z.string().max(4000).optional(),
-  criteria: z
-    .union([z.array(z.string().max(500)), z.record(z.string(), z.string().max(500))])
-    .optional(),
-});
+/**
+ * How each harness takes a JSON Schema. Checked against installed --help and
+ * live replies on 2026-12-06, except grok, whose reply shape is unverified.
+ * claude validates after generation and retries; ant is the only path with
+ * grammar-constrained decoding. cursor and gemini have no schema flag.
+ */
+export const NATIVE_SCHEMA_HARNESSES: ReadonlySet<HarnessId> = new Set<HarnessId>([
+  "claude",
+  "codex",
+  "ant",
+  "agy",
+  "grok",
+]);
+
+/**
+ * The claude CLI takes 8-13 s per call (about 20 s when concurrent); the API part is 1-2 s.
+ * 6000 timed out every default call. Decided 2026-12-06 (Jev, p=0.98).
+ */
+export const DECIDE_DEFAULT_TIMEOUT_MS = 30000;
+
+/** Default fallback order when no harness is named. ant is paid API use, so it follows the CLIs. */
+export const DECIDE_PREFERRED_ORDER: HarnessId[] = ["claude", "codex", "ant", "agy", "cursor", "grok", "gemini"];
+
+const criteriaSchema = z.union([
+  z.array(z.string().max(500)),
+  z.record(z.string(), z.string().max(500)),
+]);
+
+export const questionSpecSchema = z
+  .object({
+    type: z.enum(["noul", "choice", "score"]),
+    instructions: z.string().max(4000).optional(),
+    criteria: criteriaSchema.optional(),
+  })
+  .refine(
+    (spec) =>
+      spec.type === "noul" ||
+      (spec.criteria !== undefined &&
+        (Array.isArray(spec.criteria) ? spec.criteria.length : Object.keys(spec.criteria).length) > 0),
+    { message: "choice and score questions need non-empty criteria", path: ["criteria"] },
+  );
 
 export type QuestionSpec = z.infer<typeof questionSpecSchema>;
 
@@ -41,35 +95,23 @@ export const swarmDecideInputSchema = z.object({
   questions: z.record(z.string().min(1).max(120), questionSpecSchema),
   harnesses: z.array(z.string().min(1).max(40)).max(6).optional(),
   model: z.string().min(1).max(200).optional(),
-  timeoutMs: z.number().int().positive().max(60000).optional().default(6000),
+  timeoutMs: z.number().int().positive().max(60000).optional().default(DECIDE_DEFAULT_TIMEOUT_MS),
   dryRun: z.boolean().optional().default(false),
 });
 
 export type SwarmDecideInput = z.infer<typeof swarmDecideInputSchema>;
 
-export interface NoulAnswer {
-  type: "noul";
-  noul: number;
-  explanation?: string;
-}
+export type StructuredVia = "native" | "prompt";
 
-export interface ChoiceAnswer {
-  type: "choice";
-  choice: string | null;
-  confidence: number;
-  probabilities: Record<string, number>;
-  explanation?: string;
-}
-
-export interface ScoreAnswer {
-  type: "score";
-  score: number;
-  confidence: number;
-  probabilities: Record<string, number>;
-  explanation?: string;
-}
-
-export type StructuredAnswer = NoulAnswer | ChoiceAnswer | ScoreAnswer;
+export type VoteFailure =
+  | "refusal"
+  | "truncated"
+  | "schema_unsupported"
+  | "invalid_output"
+  | "timeout"
+  | "exit"
+  | "auth_required"
+  | "rate_limited";
 
 export interface HarnessDecisionVote {
   harness: HarnessId;
@@ -77,13 +119,17 @@ export interface HarnessDecisionVote {
   ok: boolean;
   durationMs: number;
   commandPreview: string;
+  structuredVia: StructuredVia;
   answers?: Record<string, StructuredAnswer>;
+  failure?: VoteFailure;
   error?: string;
 }
 
 export interface SwarmDecideResponse {
   ok: boolean;
   dryRun: boolean;
+  schemaVersion: string;
+  requestId: string;
   model: string | null;
   durationMs: number;
   answers: Record<string, StructuredAnswer>;
@@ -98,52 +144,57 @@ export function resolveLightweightModel(harness: HarnessId, requestedModel?: str
   return requestedModel;
 }
 
+function describeQuestion(key: string, id: string, spec: QuestionSpec, options: string[]): string[] {
+  const lines = [`${key} (question "${id}", ${spec.type})`];
+  if (spec.type === "noul") {
+    lines.push(`  Instructions: ${spec.instructions ?? "Evaluate whether the statement holds."}`);
+    if (spec.criteria && !Array.isArray(spec.criteria)) {
+      for (const [name, text] of Object.entries(spec.criteria)) lines.push(`  Criterion ${name}: ${text}`);
+    }
+    lines.push("  Answer p = probability from 0.0 to 1.0 that the statement is true, and why = one short reason.");
+    return lines;
+  }
+  const labelled = !Array.isArray(spec.criteria) && spec.criteria ? spec.criteria : undefined;
+  const prefix = spec.type === "choice" ? "o" : "s";
+  lines.push(`  Instructions: ${spec.instructions ?? (spec.type === "choice" ? "Choose the single best option." : "Choose the level that fits best.")}`);
+  lines.push(spec.type === "choice" ? "  Options:" : "  Levels, ordered low to high:");
+  options.forEach((label, i) => {
+    lines.push(`    ${i} = ${label}${labelled ? `: ${labelled[label]}` : ""}`);
+  });
+  const field = spec.type === "choice" ? "choice" : "score";
+  lines.push(
+    `  Answer ${field} = the index, probs.${prefix}0..${prefix}${options.length - 1} = probability of each index (summing to 1), and why = one short reason.`,
+  );
+  return lines;
+}
+
+function skeletonFor(compiled: CompiledDecisionSchema): string {
+  const answers: Record<string, unknown> = {};
+  for (const entry of compiled.index) {
+    if (entry.type === "noul") {
+      answers[entry.key] = { p: "<0..1>", why: "<short reason>" };
+      continue;
+    }
+    const prefix = entry.type === "choice" ? "o" : "s";
+    const probs: Record<string, string> = {};
+    entry.options.forEach((_, i) => { probs[`${prefix}${i}`] = "<0..1>"; });
+    answers[entry.key] = { [entry.type]: `<index 0..${entry.options.length - 1}>`, probs, why: "<short reason>" };
+  }
+  return JSON.stringify({ answers });
+}
+
+/**
+ * The prompt lists the same q0.., o0.. and s0.. indexes as the schema, so
+ * native and prompt-only harnesses answer the same contract.
+ */
 export function buildDecisionPrompt(
   redactedState: string,
   questions: Record<string, QuestionSpec>,
+  compiled: CompiledDecisionSchema = compileDecisionSchema(questions),
 ): string {
-  const schemaDescriptions: Record<string, unknown> = {};
-  for (const [qid, spec] of Object.entries(questions)) {
-    if (spec.type === "noul") {
-      schemaDescriptions[qid] = {
-        type: "noul",
-        instructions: spec.instructions ?? "Evaluate whether the statement holds (0.0 = false, 1.0 = true).",
-        output_shape: { type: "noul", noul: "<float 0.0..1.0>", explanation: "<short reason>" },
-      };
-    } else if (spec.type === "choice") {
-      const options = Array.isArray(spec.criteria)
-        ? spec.criteria
-        : spec.criteria
-          ? Object.keys(spec.criteria)
-          : [];
-      schemaDescriptions[qid] = {
-        type: "choice",
-        instructions: spec.instructions ?? "Choose the single best option from criteria.",
-        criteria: spec.criteria ?? options,
-        output_shape: {
-          type: "choice",
-          choice: "<one of criteria keys>",
-          confidence: "<float 0.0..1.0>",
-          probabilities: "<map of option -> probability summing to 1.0>",
-          explanation: "<short reason>",
-        },
-      };
-    } else if (spec.type === "score") {
-      schemaDescriptions[qid] = {
-        type: "score",
-        instructions: spec.instructions ?? "Assign an integer score index based on criteria levels.",
-        criteria: spec.criteria ?? [],
-        output_shape: {
-          type: "score",
-          score: "<number>",
-          confidence: "<float 0.0..1.0>",
-          probabilities: "<map of score level -> probability>",
-          explanation: "<short reason>",
-        },
-      };
-    }
-  }
-
+  const described = compiled.index.flatMap((entry) =>
+    describeQuestion(entry.key, entry.id, questions[entry.id], entry.options),
+  );
   return [
     "You are a deterministic, zero-tool semantic decision engine (Jev System One compatible).",
     "Do NOT invoke any tools, shell commands, or file reads. Evaluate immediately in one turn.",
@@ -154,12 +205,31 @@ export function buildDecisionPrompt(
     redactedState,
     "",
     "=== QUESTIONS ===",
-    JSON.stringify(schemaDescriptions, null, 2),
+    ...described,
     "",
-    "Respond with ONLY a valid, single-line or compact JSON object matching:",
-    '{"answers": {"<question_id>": <output_shape_for_question>}}',
-    "Do not wrap in markdown fences or add prose outside the JSON object.",
+    "Respond with ONLY one JSON object of this shape, using indexes, not labels:",
+    skeletonFor(compiled),
+    "Every key shown is required. Add no other keys. Do not wrap in markdown fences or add prose.",
   ].join("\n");
+}
+
+export interface StructuredRequest {
+  /** Schema sent to the provider. */
+  schema: JsonSchema;
+  /** Path of that schema as a file, for CLIs that take a path. */
+  schemaPath: string;
+  /** File a CLI writes its final message to (codex -o). */
+  outFile: string;
+}
+
+export interface DecisionCommand {
+  argv: string[];
+  stdin?: string;
+  via: StructuredVia;
+}
+
+export function antMaxTokens(questionCount: number): number {
+  return Math.min(4096, 256 + 200 * questionCount);
 }
 
 export function buildFastDecisionArgv(
@@ -168,10 +238,15 @@ export function buildFastDecisionArgv(
   prompt: string,
   workspaceRoot: string,
   model: string,
-): { argv: string[]; stdin?: string } {
+  structured?: StructuredRequest,
+  questionCount = 1,
+): DecisionCommand {
+  const native = Boolean(structured) && NATIVE_SCHEMA_HARNESSES.has(harness);
+  const via: StructuredVia = native ? "native" : "prompt";
   if (harness === "claude") {
     const argv = ["claude", "--model", model, "-p", prompt, "--tools", ""];
-    return { argv };
+    if (native) argv.push("--output-format", "json", "--json-schema", JSON.stringify(structured!.schema));
+    return { argv, via };
   }
   if (harness === "codex") {
     const argv = [
@@ -188,18 +263,34 @@ export function buildFastDecisionArgv(
     if (observation.modelFlag) {
       argv.push("--model", model);
     }
+    if (native) argv.push("--output-schema", structured!.schemaPath, "-o", structured!.outFile);
     argv.push("--", "-");
-    return { argv, stdin: prompt };
+    return { argv, stdin: prompt, via };
   }
   if (harness === "cursor") {
     const flag = observation.promptFlag ?? "-p";
     const base = ["agent", flag, prompt, "--mode=ask", "--output-format", "json"];
-    return { argv: observation.modelFlag ? applyModel(base, "cursor", model) : base };
+    return { argv: observation.modelFlag ? applyModel(base, "cursor", model) : base, via };
+  }
+  if (harness === "ant") {
+    return {
+      argv: antMessagesArgv(model, { maxTokens: antMaxTokens(questionCount) }),
+      stdin: antMessagesStdin(
+        prompt,
+        native ? { output_config: { format: { type: "json_schema", schema: structured!.schema } } } : undefined,
+      ),
+      via,
+    };
   }
   const flag = observation.promptFlag ?? "-p";
   const bin = observation.spec.cliArgv?.[0] ?? harness;
   const base = [bin, flag, prompt];
-  return { argv: observation.modelFlag ? applyModel(base, harness, model) : base };
+  if (native) {
+    // agy takes a path; grok takes the schema text.
+    const schemaArg = harness === "agy" ? structured!.schemaPath : JSON.stringify(structured!.schema);
+    base.push("--output-format", "json", "--json-schema", schemaArg);
+  }
+  return { argv: observation.modelFlag ? applyModel(base, harness, model) : base, via };
 }
 
 export function extractJsonObject(raw: string): Record<string, unknown> | null {
@@ -248,86 +339,293 @@ export function extractJsonObject(raw: string): Record<string, unknown> | null {
   return null;
 }
 
-function clamp01(val: unknown, fallback = 0): number {
-  const num = typeof val === "number" ? val : Number(val);
-  if (!Number.isFinite(num)) return fallback;
-  return Math.min(1, Math.max(0, num));
-}
-
+/**
+ * Strict mapping of one parsed reply onto the questions. Returns null for any
+ * shape mismatch: a missing or extra key, an index outside the options, a
+ * value outside [0, 1]. Nothing is filled in for the model.
+ */
 export function normalizeAnswers(
   parsed: Record<string, unknown>,
   questions: Record<string, QuestionSpec>,
 ): Record<string, StructuredAnswer> | null {
-  const rawAnswers =
-    parsed.answers && typeof parsed.answers === "object" && !Array.isArray(parsed.answers)
-      ? (parsed.answers as Record<string, unknown>)
-      : parsed;
+  const result = validateDecision(parsed, compileDecisionSchema(questions));
+  return result.ok ? result.answers : null;
+}
 
-  const out: Record<string, StructuredAnswer> = {};
-  for (const [qid, spec] of Object.entries(questions)) {
-    const entry = rawAnswers[qid];
-    if (entry === undefined || entry === null) return null;
+export type Extracted =
+  | { value: unknown }
+  | { failure: VoteFailure; error: string };
 
-    if (spec.type === "noul") {
-      const noulVal =
-        typeof entry === "number"
-          ? entry
-          : typeof entry === "object" && entry !== null
-            ? ((entry as Record<string, unknown>).noul ?? (entry as Record<string, unknown>).confidence)
-            : Number.NaN;
-      if (typeof noulVal !== "number" && Number.isNaN(Number(noulVal))) return null;
-      const explanation =
-        typeof entry === "object" && entry !== null && typeof (entry as Record<string, unknown>).explanation === "string"
-          ? ((entry as Record<string, unknown>).explanation as string)
-          : undefined;
-      out[qid] = {
-        type: "noul",
-        noul: clamp01(noulVal),
-        ...(explanation ? { explanation } : {}),
-      };
-    } else if (spec.type === "choice") {
-      if (typeof entry !== "object" || entry === null) return null;
-      const obj = entry as Record<string, unknown>;
-      const choice = typeof obj.choice === "string" ? obj.choice : typeof obj.decision === "string" ? obj.decision : null;
-      const probsRaw =
-        obj.probabilities && typeof obj.probabilities === "object" && !Array.isArray(obj.probabilities)
-          ? (obj.probabilities as Record<string, unknown>)
-          : {};
-      const probabilities: Record<string, number> = {};
-      for (const [k, v] of Object.entries(probsRaw)) {
-        probabilities[k] = clamp01(v);
-      }
-      const confidence = clamp01(obj.confidence ?? (choice && probabilities[choice] !== undefined ? probabilities[choice] : 0.5));
-      out[qid] = {
-        type: "choice",
-        choice,
-        confidence,
-        probabilities,
-        ...(typeof obj.explanation === "string" ? { explanation: obj.explanation } : {}),
-      };
-    } else if (spec.type === "score") {
-      if (typeof entry !== "object" || entry === null) return null;
-      const obj = entry as Record<string, unknown>;
-      const scoreNum = Number(obj.score ?? obj.priority_score ?? 0);
-      if (!Number.isFinite(scoreNum)) return null;
-      const probsRaw =
-        obj.probabilities && typeof obj.probabilities === "object" && !Array.isArray(obj.probabilities)
-          ? (obj.probabilities as Record<string, unknown>)
-          : {};
-      const probabilities: Record<string, number> = {};
-      for (const [k, v] of Object.entries(probsRaw)) {
-        probabilities[k] = clamp01(v);
-      }
-      out[qid] = {
-        type: "score",
-        score: scoreNum,
-        confidence: clamp01(obj.confidence, 0.5),
-        probabilities,
-        ...(typeof obj.explanation === "string" ? { explanation: obj.explanation } : {}),
-      };
+const SCHEMA_REJECTED_RE =
+  /--json-schema is not a valid JSON Schema|invalid_json_schema|Invalid schema for response_format|output_config|unknown (?:option|argument|flag)[^\n]*(?:json-schema|output-schema)|unexpected argument '--(?:json-schema|output-schema)'/i;
+
+function str(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseJsonText(text: string | undefined, label: string): Extracted {
+  if (!text) return { failure: "invalid_output", error: `${label} carried no reply text.` };
+  try {
+    return { value: JSON.parse(text) };
+  } catch {
+    const loose = extractJsonObject(text);
+    return loose
+      ? { value: loose }
+      : { failure: "invalid_output", error: `${label} reply was not JSON.` };
+  }
+}
+
+function claudeResult(stdout: string): Extracted {
+  const result = [...jsonObjects(stdout)].reverse().find((row) => row.type === "result");
+  if (!result) return { failure: "invalid_output", error: "Claude printed no result event." };
+  if (result.is_error === true) {
+    if (result.subtype === "error_max_structured_output_retries") {
+      return { failure: "invalid_output", error: "Claude ran out of structured output retries." };
+    }
+    return { failure: "exit", error: str(result.result) ?? str(result.subtype) ?? "Claude reported an error." };
+  }
+  if (!("structured_output" in result) || result.structured_output === null) {
+    return { failure: "refusal", error: "Claude returned no structured_output." };
+  }
+  return { value: result.structured_output };
+}
+
+function agyResult(stdout: string): Extracted {
+  const envelope = [...jsonObjects(stdout)].reverse().find((row) => "status" in row);
+  if (!envelope) return { failure: "invalid_output", error: "Antigravity printed no JSON envelope." };
+  if (envelope.status !== "SUCCESS") {
+    return { failure: "exit", error: str(envelope.error) ?? `Antigravity status ${String(envelope.status)}.` };
+  }
+  if (isObject(envelope.structured_output)) return { value: envelope.structured_output };
+  return parseJsonText(str(envelope.response), "Antigravity");
+}
+
+/** grok's --output-format json shape is unverified: accept structured_output, then result text. */
+function grokResult(stdout: string): Extracted {
+  const rows = jsonObjects(stdout);
+  const error = rows.find((row) => row.type === "error");
+  if (error) return { failure: "exit", error: str(error.message) ?? "grok reported an error." };
+  const withStructured = [...rows].reverse().find((row) => isObject(row.structured_output));
+  if (withStructured) return { value: withStructured.structured_output };
+  const result = [...rows].reverse().find((row) => typeof row.result === "string");
+  return parseJsonText(str(result?.result) ?? stdout, "grok");
+}
+
+function antResult(stdout: string): Extracted {
+  const rows = jsonObjects(stdout);
+  const errorRow = rows.find((row) => row.type === "error");
+  if (errorRow) {
+    const error = isObject(errorRow.error) ? errorRow.error : errorRow;
+    return { failure: "exit", error: `${str(error.type) ?? "error"}: ${str(error.message) ?? "Claude API request failed."}` };
+  }
+  const message = [...rows].reverse().find((row) => row.type === "message" && Array.isArray(row.content));
+  if (!message) return { failure: "invalid_output", error: "ant printed no message." };
+  if (message.stop_reason === "refusal") return { failure: "refusal", error: "Claude API stop_reason refusal." };
+  if (message.stop_reason === "max_tokens") return { failure: "truncated", error: "Claude API stop_reason max_tokens." };
+  const text = (message.content as unknown[])
+    .filter(isObject)
+    .map((block) => (block.type === "text" ? str(block.text) : undefined))
+    .filter((part): part is string => Boolean(part))
+    .join("");
+  return parseJsonText(text, "Claude API");
+}
+
+function codexResult(stdout: string, outFile: string | undefined): Extracted {
+  let text: string | undefined;
+  if (outFile) {
+    try {
+      text = readFileSync(outFile, "utf8").trim() || undefined;
+    } catch {
+      text = undefined;
     }
   }
-  return out;
+  if (text) return parseJsonText(text, "Codex");
+  const loose = extractJsonObject(stdout);
+  return loose ? { value: loose } : { failure: "invalid_output", error: "Codex wrote no final message." };
+}
+
+/** Turn one finished command into a parsed value or a typed failure. */
+export function extractStructuredReply(
+  harness: HarnessId,
+  via: StructuredVia,
+  run: CommandRunResult,
+  timeoutMs: number,
+  outFile?: string,
+): Extracted {
+  if (run.timedOut) return { failure: "timeout", error: `Timed out after ${timeoutMs}ms` };
+  const evidence = `${run.stdout}\n${run.stderr}`;
+  if (run.exitCode !== 0) {
+    if (via === "native" && SCHEMA_REJECTED_RE.test(evidence)) {
+      return { failure: "schema_unsupported", error: evidence.trim().slice(0, 300) };
+    }
+    const outcome = classifyOutcome({
+      exitCode: run.exitCode,
+      error: run.error,
+      stderr: evidence,
+      parsed: { text: "", structured: false, denials: 0 },
+    });
+    const failure: VoteFailure =
+      outcome === "auth_required" || outcome === "rate_limited" ? outcome : "exit";
+    return {
+      failure,
+      error: run.error ?? `Exit code ${run.exitCode}: ${evidence.trim().slice(0, 200)}`,
+    };
+  }
+  if (harness === "ant") return antResult(run.stdout);
+  if (via === "prompt") {
+    const parsed = extractJsonObject(run.stdout);
+    return parsed
+      ? { value: parsed }
+      : { failure: "invalid_output", error: "Model output did not contain a valid JSON object." };
+  }
+  switch (harness) {
+    case "claude": return claudeResult(run.stdout);
+    case "codex": return codexResult(run.stdout, outFile);
+    case "agy": return agyResult(run.stdout);
+    case "grok": return grokResult(run.stdout);
+    default: return { failure: "invalid_output", error: `${harness} has no native schema adapter.` };
+  }
+}
+
+/**
+ * Native schema rejections seen in this process. An unknown-flag error disables
+ * the harness's native path for every schema; a rejected schema disables it
+ * only for that schema shape, so one bad caller schema cannot affect others.
+ */
+const nativeUnsupported = new Set<string>();
+const FLAG_UNSUPPORTED_RE = /unknown (?:option|argument|flag)|unexpected argument/i;
+
+/** @internal Test hook */
+export function resetNativeSchemaCache(): void {
+  nativeUnsupported.clear();
+}
+
+export function nativeSchemaDisabled(harness: HarnessId, shapeHash?: string): boolean {
+  return nativeUnsupported.has(harness) || (shapeHash !== undefined && nativeUnsupported.has(`${harness}:${shapeHash}`));
+}
+
+/** The transport a harness will use for this schema shape. */
+export function plannedStructuredVia(harness: HarnessId, shapeHash: string): StructuredVia {
+  return NATIVE_SCHEMA_HARNESSES.has(harness) && !nativeSchemaDisabled(harness, shapeHash) ? "native" : "prompt";
+}
+
+export function schemaFilePath(schema: JsonSchema, shapeHash: string): string {
+  const file = path.join(os.tmpdir(), `swarm-schema-${shapeHash}.json`);
+  writeFileSync(file, JSON.stringify(schema));
+  return file;
+}
+
+export interface StructuredVoteInput {
+  harness: HarnessId;
+  observation: HarnessObservation;
+  prompt: string;
+  schema: JsonSchema;
+  shapeHash: string;
+  model: string;
+  timeoutMs: number;
+  workspaceRoot: string;
+  questionCount?: number;
+}
+
+export interface StructuredVote {
+  ok: boolean;
+  via: StructuredVia;
+  durationMs: number;
+  commandPreview: string;
+  value?: unknown;
+  failure?: VoteFailure;
+  error?: string;
+}
+
+/**
+ * Run one harness with its native schema flag. When the CLI rejects the flag
+ * or the schema, retry once in prompt mode within the remaining time and
+ * remember the rejection for this process. There is no model repair loop.
+ */
+export async function runStructuredVote(input: StructuredVoteInput): Promise<StructuredVote> {
+  const started = Date.now();
+  const attempt = async (useNative: boolean, timeoutMs: number): Promise<StructuredVote> => {
+    const outFile = path.join(os.tmpdir(), `swarm-decide-${randomUUID()}.json`);
+    const structured: StructuredRequest | undefined = useNative
+      ? { schema: input.schema, schemaPath: schemaFilePath(input.schema, input.shapeHash), outFile }
+      : undefined;
+    const command = buildFastDecisionArgv(
+      input.harness,
+      input.observation,
+      input.prompt,
+      input.workspaceRoot,
+      input.model,
+      structured,
+      input.questionCount,
+    );
+    const commandPreview = formatCommandPreview(command.argv);
+    try {
+      const run = await runCommand({
+        argv: command.argv,
+        cwd: input.workspaceRoot,
+        timeoutMs,
+        env: buildChildEnv(),
+        stdin: command.stdin,
+      });
+      const extracted = extractStructuredReply(input.harness, command.via, run, timeoutMs, structured?.outFile);
+      const durationMs = Date.now() - started;
+      if ("failure" in extracted) {
+        return { ok: false, via: command.via, durationMs, commandPreview, failure: extracted.failure, error: extracted.error };
+      }
+      return { ok: true, via: command.via, durationMs, commandPreview, value: extracted.value };
+    } finally {
+      if (structured) rmSync(structured.outFile, { force: true });
+    }
+  };
+
+  const native = plannedStructuredVia(input.harness, input.shapeHash) === "native";
+  const first = await attempt(native, input.timeoutMs);
+  if (first.failure !== "schema_unsupported") return first;
+  nativeUnsupported.add(
+    FLAG_UNSUPPORTED_RE.test(first.error ?? "") ? input.harness : `${input.harness}:${input.shapeHash}`,
+  );
+  const remaining = input.timeoutMs - (Date.now() - started);
+  if (remaining < 1000) return first;
+  return attempt(false, remaining);
+}
+
+/** Probability-weighted median over score levels: always a valid integer index. */
+function aggregateScore(answers: ScoreAnswer[], levels: number): ScoreAnswer {
+  const count = Math.max(levels, ...answers.map((a) => a.score + 1));
+  const mass = Array.from({ length: count }, () => 0);
+  for (const answer of answers) {
+    const keys = Object.keys(answer.probabilities);
+    if (keys.length === 0) {
+      mass[answer.score] += 1;
+      continue;
+    }
+    for (const [key, p] of Object.entries(answer.probabilities)) {
+      const i = Number(key);
+      if (Number.isInteger(i) && i >= 0 && i < count) mass[i] += p;
+    }
+  }
+  const total = mass.reduce((sum, m) => sum + m, 0);
+  let cumulative = 0;
+  let median = 0;
+  for (let i = 0; i < count; i += 1) {
+    cumulative += mass[i];
+    if (cumulative >= total / 2) {
+      median = i;
+      break;
+    }
+  }
+  const probabilities: Record<string, number> = {};
+  mass.forEach((m, i) => { probabilities[String(i)] = total > 0 ? Number((m / total).toFixed(4)) : 0; });
+  return {
+    type: "score",
+    score: median,
+    confidence: total > 0 ? Number((mass[median] / total).toFixed(4)) : 0,
+    probabilities,
+  };
 }
 
 export function aggregateVotes(
@@ -380,16 +678,8 @@ export function aggregateVotes(
         probabilities,
       };
     } else if (spec.type === "score") {
-      const vals = valid.map((v) => (v.answers![qid] as ScoreAnswer).score);
-      const confs = valid.map((v) => (v.answers![qid] as ScoreAnswer).confidence);
-      const meanScore = vals.reduce((a, b) => a + b, 0) / vals.length;
-      const meanConf = confs.reduce((a, b) => a + b, 0) / confs.length;
-      aggregated[qid] = {
-        type: "score",
-        score: Number(meanScore.toFixed(2)),
-        confidence: Number(meanConf.toFixed(4)),
-        probabilities: {},
-      };
+      const levels = Array.isArray(spec.criteria) ? spec.criteria.length : Object.keys(spec.criteria ?? {}).length;
+      aggregated[qid] = aggregateScore(valid.map((v) => v.answers![qid] as ScoreAnswer), levels);
     }
   }
   return aggregated;
@@ -420,50 +710,88 @@ export function fastObserveHarnesses(): HarnessObservation[] {
   });
 }
 
+/** Named harnesses, or the first available one in DECIDE_PREFERRED_ORDER. */
+export function selectDecisionHarnesses(
+  requested: string[] | undefined,
+  observations: HarnessObservation[],
+): HarnessId[] {
+  const selected: HarnessId[] = [];
+  if (requested && requested.length > 0) {
+    for (const token of requested) {
+      const resolved = resolveHarnessId(token, observations);
+      if (resolved && !selected.includes(resolved)) selected.push(resolved);
+    }
+    return selected;
+  }
+  const byId = new Map(observations.map((row) => [row.spec.id, row]));
+  for (const candidate of DECIDE_PREFERRED_ORDER) {
+    if (byId.get(candidate)?.transports.includes("cli")) return [candidate];
+  }
+  return selected;
+}
+
+/** A dry-run reply in schema shape: the first option at 0.92, the rest sharing the remainder. */
+function dryRunReply(compiled: CompiledDecisionSchema): unknown {
+  const answers: Record<string, unknown> = {};
+  for (const entry of compiled.index) {
+    if (entry.type === "noul") {
+      answers[entry.key] = { p: 0.92, why: "dry-run" };
+      continue;
+    }
+    const prefix = entry.type === "choice" ? "o" : "s";
+    const chosen = entry.type === "score" && entry.options.length > 1 ? 1 : 0;
+    const rest = entry.options.length > 1 ? 0.08 / (entry.options.length - 1) : 0;
+    const probs: Record<string, number> = {};
+    entry.options.forEach((_, i) => { probs[`${prefix}${i}`] = i === chosen ? 0.92 : rest; });
+    answers[entry.key] = { [entry.type]: chosen, probs, why: "dry-run" };
+  }
+  return { answers };
+}
+
 export async function swarmDecideTool(
   input: SwarmDecideInput,
   observationsOverride?: HarnessObservation[],
 ): Promise<SwarmDecideResponse> {
   const startedMs = Date.now();
+  const requestId = randomUUID();
   const workspaceRoot = getWorkspaceRoot();
   const config = loadConfig(workspaceRoot);
-  const timeoutMs = clampTimeout(input.timeoutMs ?? 6000, config);
+  const timeoutMs = clampTimeout(input.timeoutMs ?? DECIDE_DEFAULT_TIMEOUT_MS, config);
+  const base = { dryRun: Boolean(input.dryRun), schemaVersion: DECIDE_SCHEMA_VERSION, requestId };
+
+  let compiled: CompiledDecisionSchema;
+  try {
+    compiled = compileDecisionSchema(input.questions);
+  } catch (err) {
+    return {
+      ok: false,
+      ...base,
+      model: null,
+      durationMs: Date.now() - startedMs,
+      answers: {},
+      votes: [],
+      error: swarmError("invalid_arguments", err instanceof Error ? err.message : String(err), {}, [
+        "Give every choice and score question a non-empty criteria.",
+      ]),
+    };
+  }
 
   const rawStateStr =
     typeof input.state === "string"
       ? input.state
       : JSON.stringify(input.state ?? {}, null, 2);
   const redactedState = redactSecrets(rawStateStr);
-  const prompt = buildDecisionPrompt(redactedState, input.questions);
+  const prompt = buildDecisionPrompt(redactedState, input.questions, compiled);
+  const questionCount = compiled.index.length;
 
   const observations = observationsOverride ?? fastObserveHarnesses();
   const byId = new Map(observations.map((row) => [row.spec.id, row]));
-
-  // Default priority order for fast CLI decisions: claude (haiku) -> codex (luna) -> agy (flash) -> cursor (composer-2.5)
-  const preferredOrder: HarnessId[] = ["claude", "codex", "agy", "cursor", "gemini"];
-  let selectedIds: HarnessId[] = [];
-
-  if (input.harnesses && input.harnesses.length > 0) {
-    for (const token of input.harnesses) {
-      const resolved = resolveHarnessId(token, observations);
-      if (resolved && !selectedIds.includes(resolved)) {
-        selectedIds.push(resolved);
-      }
-    }
-  } else {
-    for (const candidate of preferredOrder) {
-      const obs = byId.get(candidate);
-      if (obs && obs.transports.includes("cli")) {
-        selectedIds = [candidate];
-        break;
-      }
-    }
-  }
+  const selectedIds = selectDecisionHarnesses(input.harnesses, observations);
 
   if (selectedIds.length === 0) {
     return {
       ok: false,
-      dryRun: Boolean(input.dryRun),
+      ...base,
       model: null,
       durationMs: Date.now() - startedMs,
       answers: {},
@@ -472,7 +800,7 @@ export async function swarmDecideTool(
         "harness_unavailable",
         "No CLI harness with one-shot decision support is available.",
         {},
-        ["Ensure claude, codex, or agy is installed and on PATH."],
+        ["Ensure claude, codex, ant, or agy is installed and on PATH."],
       ),
     };
   }
@@ -481,6 +809,7 @@ export async function swarmDecideTool(
     selectedIds.map(async (harnessId): Promise<HarnessDecisionVote> => {
       const obs = byId.get(harnessId);
       const model = resolveLightweightModel(harnessId, input.model);
+      const plannedVia = plannedStructuredVia(harnessId, compiled.shapeHash);
       if (!obs || !obs.transports.includes("cli")) {
         return {
           harness: harnessId,
@@ -488,112 +817,65 @@ export async function swarmDecideTool(
           ok: false,
           durationMs: 0,
           commandPreview: "",
+          structuredVia: plannedVia,
+          failure: "exit",
           error: `${harnessId} CLI transport is not available.`,
         };
       }
 
-      const { argv, stdin } = buildFastDecisionArgv(
-        harnessId,
-        obs,
-        prompt,
-        workspaceRoot,
-        model,
-      );
-      const commandPreview = formatCommandPreview(argv);
-
       if (input.dryRun) {
-        const dryAnswers: Record<string, StructuredAnswer> = {};
-        for (const [qid, spec] of Object.entries(input.questions)) {
-          if (spec.type === "noul") {
-            dryAnswers[qid] = { type: "noul", noul: 0.92, explanation: "dry-run" };
-          } else if (spec.type === "choice") {
-            const firstOpt = Array.isArray(spec.criteria)
-              ? spec.criteria[0] ?? "approve"
-              : spec.criteria
-                ? Object.keys(spec.criteria)[0] ?? "approve"
-                : "approve";
-            dryAnswers[qid] = {
-              type: "choice",
-              choice: firstOpt,
-              confidence: 0.92,
-              probabilities: { [firstOpt]: 0.92 },
-              explanation: "dry-run",
-            };
-          } else {
-            dryAnswers[qid] = {
-              type: "score",
-              score: 1,
-              confidence: 0.92,
-              probabilities: { "1": 0.92 },
-              explanation: "dry-run",
-            };
-          }
-        }
+        const command = buildFastDecisionArgv(
+          harnessId,
+          obs,
+          prompt,
+          workspaceRoot,
+          model,
+          plannedVia === "native"
+            ? { schema: compiled.schema, schemaPath: `<tmp>/swarm-schema-${compiled.shapeHash}.json`, outFile: "<tmp>/out.json" }
+            : undefined,
+          questionCount,
+        );
+        const checked = validateDecision(dryRunReply(compiled), compiled);
         return {
           harness: harnessId,
           model,
-          ok: true,
+          ok: checked.ok,
           durationMs: 0,
-          commandPreview,
-          answers: dryAnswers,
+          commandPreview: formatCommandPreview(command.argv),
+          structuredVia: command.via,
+          ...(checked.ok ? { answers: checked.answers } : { failure: "invalid_output" as const, error: checked.reason }),
         };
       }
 
-      const callStart = Date.now();
-      const runRes = await runCommand({
-        argv,
-        cwd: workspaceRoot,
+      const vote = await runStructuredVote({
+        harness: harnessId,
+        observation: obs,
+        prompt,
+        schema: compiled.schema,
+        shapeHash: compiled.shapeHash,
+        model,
         timeoutMs,
-        env: buildChildEnv(),
-        stdin,
+        workspaceRoot,
+        questionCount,
       });
-      const durationMs = Date.now() - callStart;
-
-      if (runRes.timedOut || runRes.exitCode !== 0) {
-        return {
-          harness: harnessId,
-          model,
-          ok: false,
-          durationMs,
-          commandPreview,
-          error: runRes.timedOut
-            ? `Timed out after ${timeoutMs}ms`
-            : runRes.error ?? (`Exit code ${runRes.exitCode}: ${runRes.stderr.slice(0, 200)}`),
-        };
-      }
-
-      const parsed = extractJsonObject(runRes.stdout);
-      if (!parsed) {
-        return {
-          harness: harnessId,
-          model,
-          ok: false,
-          durationMs,
-          commandPreview,
-          error: "Model output did not contain a valid JSON object.",
-        };
-      }
-
-      const normalized = normalizeAnswers(parsed, input.questions);
-      if (!normalized) {
-        return {
-          harness: harnessId,
-          model,
-          ok: false,
-          durationMs,
-          commandPreview,
-          error: "JSON output did not match requested question schema.",
-        };
-      }
-
-      return {
+      const common = {
         harness: harnessId,
         model,
-        ok: true,
-        durationMs,
-        commandPreview,
-        answers: normalized,
+        durationMs: vote.durationMs,
+        commandPreview: vote.commandPreview,
+        structuredVia: vote.via,
       };
+      if (!vote.ok) return { ...common, ok: false, failure: vote.failure, error: vote.error };
+      const checked = validateDecision(vote.value, compiled);
+      if (!checked.ok) {
+        return {
+          ...common,
+          ok: false,
+          failure: "invalid_output",
+          error: `Reply did not match the decision schema: ${checked.reason}`,
+        };
+      }
+      return { ...common, ok: true, answers: checked.answers };
     }),
   );
 
@@ -604,7 +886,7 @@ export async function swarmDecideTool(
 
   return {
     ok,
-    dryRun: Boolean(input.dryRun),
+    ...base,
     model: modelLabel,
     durationMs: Date.now() - startedMs,
     answers,
@@ -614,9 +896,9 @@ export async function swarmDecideTool(
       : {
           error: swarmError(
             "execution_failed",
-            votes.map((v) => `${v.harness}: ${v.error ?? "failed"}`).join("; "),
+            votes.map((v) => `${v.harness}: ${v.failure ?? "failed"}: ${v.error ?? ""}`).join("; "),
             { votes },
-            ["Inspect votes[].error or increase timeoutMs."],
+            ["Inspect votes[].failure and votes[].error, or increase timeoutMs."],
           ),
         }),
   };
