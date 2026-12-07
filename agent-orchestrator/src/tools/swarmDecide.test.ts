@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   aggregateVotes,
+  DECIDE_PREFERRED_ORDER,
   buildDecisionPrompt,
   extractJsonObject,
   LIGHTWEIGHT_MODELS,
@@ -94,6 +95,10 @@ describe("swarmDecide", () => {
     expect(Number.isInteger(risk.score)).toBe(true);
     expect(risk.score).toBe(1);
     expect(risk.confidence).toBe(0.5);
+  });
+
+  it("pins the default harness order: free CLIs before the paid ant API", () => {
+    expect(DECIDE_PREFERRED_ORDER).toEqual(["claude", "codex", "ant", "agy", "cursor", "grok", "gemini"]);
   });
 
   it("defaults to a 30 s timeout, which fits the claude CLI", () => {
