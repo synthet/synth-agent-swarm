@@ -1,5 +1,10 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("node:fs", async (original) => {
+  const actual = await original<typeof import("node:fs")>();
+  return { ...actual, rmSync: vi.fn(actual.rmSync) };
+});
 
 vi.mock("../services/commandRunner.js", async (original) => {
   const actual = await original<typeof import("../services/commandRunner.js")>();
@@ -146,6 +151,19 @@ describe("runStructuredVote fallback", () => {
       schema: { type: "object" }, shapeHash: "a", model: "m", timeoutMs: 6000, workspaceRoot: ".",
     });
     expect(nativeSchemaDisabled("grok", "any-shape")).toBe(true);
+  });
+
+  it("keeps the vote when the output file cannot be deleted (Windows EBUSY)", async () => {
+    vi.mocked(runCommand).mockResolvedValueOnce(run(fixture("claude.json")));
+    vi.mocked(rmSync).mockImplementationOnce(() => {
+      throw Object.assign(new Error("EBUSY: resource busy or locked, unlink 'x.json'"), { code: "EBUSY" });
+    });
+    const vote = await runStructuredVote({
+      harness: "claude", observation: observation("claude"), prompt: "P",
+      schema: { type: "object" }, shapeHash: "test", model: "haiku", timeoutMs: 6000, workspaceRoot: ".",
+    });
+    expect(vote).toMatchObject({ ok: true, via: "native" });
+    expect(vi.mocked(rmSync)).toHaveBeenCalled();
   });
 
   it("does not retry other failures", async () => {

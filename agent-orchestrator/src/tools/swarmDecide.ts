@@ -578,7 +578,16 @@ export async function runStructuredVote(input: StructuredVoteInput): Promise<Str
       }
       return { ok: true, via: command.via, durationMs, commandPreview, value: extracted.value };
     } finally {
-      if (structured) rmSync(structured.outFile, { force: true });
+      // Best effort: on Windows the CLI (or a scanner) can still hold the file
+      // (EBUSY/EPERM). A leftover temp file is harmless; a thrown cleanup
+      // error would discard every vote in the call.
+      if (structured) {
+        try {
+          rmSync(structured.outFile, { force: true });
+        } catch {
+          // ignore
+        }
+      }
     }
   };
 
