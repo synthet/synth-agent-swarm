@@ -1,5 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { detectSubagents } from "./detectSubagents.js";
 import { runJudgePanelInputSchema, runJudgePanelTool } from "./runJudgePanel.js";
+import { runJudgeSwarmInputSchema, runJudgeSwarmTool } from "./runJudgeSwarm.js";
+import { runSubagentInputSchema, runSubagentTool } from "./runSubagent.js";
 import { swarmSearch, swarmSearchInputSchema } from "./swarmSearch.js";
 import { invalidArguments, swarmRunInputSchema, swarmRunTool } from "./swarmRun.js";
 import { swarmDecideInputSchema, swarmDecideTool } from "./swarmDecide.js";
@@ -27,6 +30,11 @@ export const TOOL_NAMES = [
   "swarm_noul",
   "swarm_system_one",
   "swarm_structured",
+  // Compatibility names still used by callers and by run_subagent safety hooks in other repos.
+  "run_judge_panel",
+  "detect_subagents",
+  "run_subagent",
+  "run_judge_swarm",
 ] as const;
 
 const READ_ONLY = {
@@ -204,4 +212,62 @@ export function registerSwarmTools(server: McpServer): void {
     },
   );
 
+  server.registerTool(
+    "run_judge_panel",
+    {
+      description:
+        "Compatibility name for swarm_panel. Validate a frozen manifest, run the read-only swarm, and return votes plus a text-only Jev state. Does not call Jev or render images. Votes are not ground truth.",
+      inputSchema: runJudgePanelInputSchema.innerType().shape,
+      annotations: READ_ONLY,
+    },
+    async (input) => {
+      const parsed = runJudgePanelInputSchema.safeParse(input);
+      if (!parsed.success) {
+        return textResult({ ok: false, error: parsed.error.flatten() }, true);
+      }
+      const result = await runJudgePanelTool(parsed.data);
+      return textResult(result, !result.ok);
+    },
+  );
+
+  server.registerTool(
+    "detect_subagents",
+    {
+      description:
+        "Compatibility wrapper. Prefer swarm_search. Returns the legacy codex, antigravity, and claude detection records.",
+      inputSchema: {},
+      annotations: READ_ONLY,
+    },
+    async () => textResult(await detectSubagents()),
+  );
+
+  server.registerTool(
+    "run_subagent",
+    {
+      description:
+        "Compatibility wrapper. Prefer swarm_run. Runs one of codex, antigravity, or claude in read-only mode.",
+      inputSchema: runSubagentInputSchema.shape,
+      annotations: READ_ONLY,
+    },
+    async (input) => {
+      const parsed = runSubagentInputSchema.parse(input);
+      const result = await runSubagentTool(parsed);
+      return textResult(result, !result.ok);
+    },
+  );
+
+  server.registerTool(
+    "run_judge_swarm",
+    {
+      description:
+        "Compatibility wrapper. Prefer swarm_run. Runs the same read-only judgement on the legacy judges and reports strict-majority agreement.",
+      inputSchema: runJudgeSwarmInputSchema.shape,
+      annotations: READ_ONLY,
+    },
+    async (input) => {
+      const parsed = runJudgeSwarmInputSchema.parse(input);
+      const result = await runJudgeSwarmTool(parsed);
+      return textResult(result, !result.ok);
+    },
+  );
 }

@@ -6,7 +6,7 @@ Votes are evidence. A field is agreed only when at least two judges share a stri
 
 Only successful harness results vote. Strict majority means more than half of valid answers to that item and field, with at least two identical votes; a 2–1–1 split is disputed. Failed stdout is retained as diagnostic evidence. Aliases resolving to the same harness launch it once.
 
-Registered tools: `swarm_search`, `swarm_run`, `swarm_sessions`, `swarm_panel`, `swarm_decide`, `swarm_choice`, `swarm_score`, `swarm_noul`, `swarm_system_one`, `swarm_structured`.
+Registered tools: `swarm_search`, `swarm_run`, `swarm_sessions`, `swarm_panel`, `swarm_decide`, `swarm_choice`, `swarm_score`, `swarm_noul`, `swarm_system_one`, `swarm_structured`. Compatibility names stay registered for existing callers and hooks: `run_judge_panel` (same as `swarm_panel`), `detect_subagents`, `run_subagent`, `run_judge_swarm`.
 
 ## swarm_search
 

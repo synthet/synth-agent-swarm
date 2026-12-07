@@ -75,7 +75,7 @@ npm start
 | `swarm_system_one` | Several of those three questions on one state |
 | `swarm_structured` | One judgement validated against your strict JSON Schema |
 
-Field shapes are in [docs/api.md](../docs/api.md). The CLI `run` and `swarm` commands remain for a terminal. MCP no longer registers `detect_subagents`, `run_subagent`, or `run_judge_swarm`.
+Field shapes are in [docs/api.md](../docs/api.md). The CLI `run` and `swarm` commands remain for a terminal. MCP still registers the compatibility names `run_judge_panel` (same as `swarm_panel`), `detect_subagents`, `run_subagent` and `run_judge_swarm` for existing callers and hooks.
 
 ## Configuration
 
