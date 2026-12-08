@@ -130,6 +130,7 @@ export function buildStructuredPrompt(redactedState: string, instructions: strin
     instructions,
     "",
     "Respond with ONLY one JSON object that matches this JSON Schema. Every property is required; add no others.",
+    "Limits such as maxLength, minimum and maximum are checked strictly; a reply that breaks one is discarded.",
     JSON.stringify(schema),
     "Do not wrap in markdown fences or add prose.",
   ].join("\n");
@@ -172,7 +173,10 @@ export async function swarmStructuredTool(
   const sent = providerSchema(input.schema);
   const shapeHash = schemaHash(sent);
   const rawState = typeof input.state === "string" ? input.state : JSON.stringify(input.state ?? {}, null, 2);
-  const prompt = buildStructuredPrompt(redactSecrets(rawState), input.instructions, sent);
+  // The native flag gets the copy without range keywords (not every provider
+  // accepts them); the prompt gets the caller's full schema so the model knows
+  // the limits that validateAgainst enforces locally.
+  const prompt = buildStructuredPrompt(redactSecrets(rawState), input.instructions, input.schema);
 
   const observations = observationsOverride ?? fastObserveHarnesses();
   const byId = new Map(observations.map((row) => [row.spec.id, row]));
