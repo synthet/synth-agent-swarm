@@ -94,7 +94,9 @@ describe("buildFastDecisionArgv", () => {
 
   it("adds each harness's native schema flag", () => {
     expect(buildFastDecisionArgv("claude", observation("claude"), "P", "W", "haiku", structured).argv)
-      .toEqual(["claude", "--model", "haiku", "-p", "P", "--tools", "", "--output-format", "json", "--json-schema", '{"type":"object"}']);
+      .toEqual(["claude", "--model", "haiku", "-p", "P", "--tools", "", "--settings", '{"disableAllHooks":true}', "--output-format", "json", "--json-schema", '{"type":"object"}']);
+    expect(buildFastDecisionArgv("claude", observation("claude"), "P", "W", "haiku").argv)
+      .toEqual(["claude", "--model", "haiku", "-p", "P", "--tools", "", "--settings", '{"disableAllHooks":true}']);
     const codex = buildFastDecisionArgv("codex", observation("codex"), "P", "W", "m", structured);
     expect(codex.argv).toEqual(expect.arrayContaining(["--output-schema", "S.json", "-o", "O.json", "read-only"]));
     expect(codex.argv.slice(-2)).toEqual(["--", "-"]);

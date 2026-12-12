@@ -7,8 +7,23 @@ describe("buildClaudeArgv", () => {
     expect(argv).toEqual([
       "claude", "-p", "hello world", "--output-format", "json",
       "--permission-mode", "dontAsk", "--permission-prompts", "none", "--strict-mcp-config",
+      "--settings", '{"disableAllHooks":true}',
     ]);
     expect(argv).not.toContain("--bare");
+  });
+
+  it("turns off the judged workspace's hooks on every kind of run", () => {
+    const runs = [
+      buildClaudeArgv("hi"),
+      buildClaudeArgv("hi", ["/repo/blind"]),
+      buildClaudeArgv("hi", [], "haiku", { resumeSessionId: "89e4e4be", maxBudgetUsd: 0.25 }),
+      buildClaudeArgv("quoted remote text", [], undefined, { respond: true }),
+    ];
+    for (const argv of runs) {
+      const i = argv.indexOf("--settings");
+      expect(i).toBeGreaterThan(0);
+      expect(JSON.parse(argv[i + 1])).toEqual({ disableAllHooks: true });
+    }
   });
 
   it("adds Read and evidence directories for a judge call", () => {
@@ -24,6 +39,8 @@ describe("buildClaudeArgv", () => {
       "--permission-prompts",
       "none",
       "--strict-mcp-config",
+      "--settings",
+      '{"disableAllHooks":true}',
       "--tools",
       "Read",
       "--add-dir",
