@@ -13,6 +13,7 @@ import {
   type SwarmError,
 } from "../harness/registry.js";
 import { antMessagesArgv, antMessagesStdin } from "../runners/ant.js";
+import { CLAUDE_NO_HOOKS } from "../runners/claude.js";
 import { buildChildEnv, formatCommandPreview, runCommand } from "../services/commandRunner.js";
 import { classifyOutcome, jsonObjects } from "../services/eventParse.js";
 import { redactSecrets } from "../services/redaction.js";
@@ -244,7 +245,7 @@ export function buildFastDecisionArgv(
   const native = Boolean(structured) && NATIVE_SCHEMA_HARNESSES.has(harness);
   const via: StructuredVia = native ? "native" : "prompt";
   if (harness === "claude") {
-    const argv = ["claude", "--model", model, "-p", prompt, "--tools", ""];
+    const argv = ["claude", "--model", model, "-p", prompt, "--tools", "", ...CLAUDE_NO_HOOKS];
     if (native) argv.push("--output-format", "json", "--json-schema", JSON.stringify(structured!.schema));
     return { argv, via };
   }

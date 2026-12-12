@@ -35,6 +35,12 @@ export function clearClaudeDetectionCache(): void {
   cachedDetection = null;
 }
 
+/**
+ * Without --bare, claude -p runs the hooks in the judged workspace's .claude/settings.json, trusted or not,
+ * plus user and plugin hooks. --settings outranks project, local and user settings; only managed settings can override it.
+ */
+export const CLAUDE_NO_HOOKS = ["--settings", JSON.stringify({ disableAllHooks: true })];
+
 export function buildClaudeArgv(
   prompt: string,
   addDirs: string[] = [],
@@ -48,6 +54,7 @@ export function buildClaudeArgv(
     // Unattended: anything that would prompt is denied, and no user or project MCP server starts.
     // Never --bare: it skips the logged-in account and needs ANTHROPIC_API_KEY.
     "--permission-mode", "dontAsk", "--permission-prompts", "none", "--strict-mcp-config",
+    ...CLAUDE_NO_HOOKS,
   ];
   if (options.maxBudgetUsd !== undefined) {
     argv.push("--max-budget-usd", String(options.maxBudgetUsd));
