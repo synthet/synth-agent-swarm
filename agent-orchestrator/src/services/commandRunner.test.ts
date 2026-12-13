@@ -20,6 +20,11 @@ describe("commandRunner", () => {
     expect(buildChildEnv().XAI_API_KEY).toBe("synthetic-test-value");
   });
 
+  it("keeps agent-mail peer mail out of every judge", () => {
+    vi.stubEnv("AGENT_MAIL_NO_INJECT", "");
+    expect(buildChildEnv().AGENT_MAIL_NO_INJECT).toBe("1");
+  });
+
   it("closes stdin for noninteractive prompt-argument children", async () => {
     const result = await runCommand({
       argv: [process.execPath, "-e", "process.stdin.resume(); process.stdin.on('end', () => process.stdout.write('stdin-eof'))"],

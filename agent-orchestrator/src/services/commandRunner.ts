@@ -36,6 +36,9 @@ export function buildChildEnv(): Record<string, string> {
       env[key] = value;
     }
   }
+  // Harness CLIs still run the user's hooks, and agent-mail's inject and digest hooks would put
+  // unread peer mail into a judge's context. agent-mail's hooks print nothing while this is non-empty.
+  env.AGENT_MAIL_NO_INJECT = "1";
   return env;
 }
 
