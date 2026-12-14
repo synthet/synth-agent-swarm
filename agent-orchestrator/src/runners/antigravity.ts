@@ -35,6 +35,16 @@ export function clearAntigravityDetectionCache(): void {
   cachedDetection = null;
 }
 
+/**
+ * Windows caps a whole command line at 32,767 characters, so a longer prompt fails with spawn ENAMETOOLONG.
+ * Past this length the prompt goes to agy on stdin instead: with no -p, agy reads a piped prompt in print mode.
+ */
+export const AGY_ARGV_PROMPT_LIMIT = 24_000;
+
+export function agyPromptOnStdin(prompt: string): boolean {
+  return prompt.length > AGY_ARGV_PROMPT_LIMIT;
+}
+
 export function buildAntigravityArgv(
   prompt: string,
   detection: AgentDetectionInfo,
@@ -44,7 +54,7 @@ export function buildAntigravityArgv(
 ): string[] {
   const flag = detection.promptFlag ?? "-p";
   const command = detection.command || getAntigravityCommand();
-  const argv = [command, flag, prompt];
+  const argv = agyPromptOnStdin(prompt) ? [command] : [command, flag, prompt];
   if (helpHasFlag(detection.helpSnippet ?? "", "--output-format")) {
     argv.push("--output-format", "json");
   }
@@ -125,6 +135,7 @@ export async function runAntigravity(
     argv,
     cwd: request.workspaceRoot,
     timeoutMs: request.timeoutMs ?? config.defaultTimeoutMs,
+    ...(agyPromptOnStdin(prompt) ? { stdin: prompt } : {}),
   });
 
   const result = finalizeResult(
