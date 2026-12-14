@@ -5,7 +5,11 @@ import { resolveSpawnTarget } from "../services/resolveExecutable.js";
 import { createLineQueue, type AcpIo } from "./client.js";
 
 /** Spawn an ACP peer. Callers must kill the child on timeout. */
-export function spawnAcpProcess(argv: string[], cwd: string): AcpIo {
+export function spawnAcpProcess(
+  argv: string[],
+  cwd: string,
+  extraEnv?: Record<string, string>,
+): AcpIo {
   const command = argv[0];
   if (!command) {
     const queue = createLineQueue();
@@ -16,7 +20,7 @@ export function spawnAcpProcess(argv: string[], cwd: string): AcpIo {
       kill() {},
     };
   }
-  const env = buildChildEnv();
+  const env = extraEnv ? { ...buildChildEnv(), ...extraEnv } : buildChildEnv();
   const target = resolveSpawnTarget(command, argv.slice(1), env);
   const child = spawn(target.file, target.args, {
     cwd,

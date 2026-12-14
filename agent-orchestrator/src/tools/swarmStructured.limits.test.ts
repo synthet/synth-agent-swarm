@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../services/commandRunner.js", async (original) => {
   const actual = await original<typeof import("../services/commandRunner.js")>();
@@ -18,9 +18,15 @@ const claude: HarnessObservation = {
 };
 
 describe("swarm_structured range limits", () => {
+  const savedKey = process.env.ANTHROPIC_API_KEY;
   beforeEach(() => {
     resetNativeSchemaCache();
     vi.mocked(runCommand).mockReset();
+    process.env.ANTHROPIC_API_KEY = "sk-ant-test-limits-key";
+  });
+  afterEach(() => {
+    if (savedKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = savedKey;
   });
 
   it("tells the model the limits it is checked against, but keeps them out of the native schema", async () => {

@@ -14,6 +14,7 @@ import {
 } from "../harness/registry.js";
 import { antMessagesArgv, antMessagesStdin } from "../runners/ant.js";
 import { CLAUDE_NO_HOOKS } from "../runners/claude.js";
+import { CLAUDE_API_KEY_MISSING_ERROR, loadClaudeApiKey } from "../services/claudeApiKey.js";
 import { buildChildEnv, formatCommandPreview, runCommand } from "../services/commandRunner.js";
 import { classifyOutcome, jsonObjects } from "../services/eventParse.js";
 import { redactSecrets } from "../services/redaction.js";
@@ -549,6 +550,31 @@ export interface StructuredVote {
  */
 export async function runStructuredVote(input: StructuredVoteInput): Promise<StructuredVote> {
   const started = Date.now();
+  const native = plannedStructuredVia(input.harness, input.shapeHash) === "native";
+  let claudeApiKey: string | undefined;
+  if (input.harness === "claude") {
+    // Fail closed: without a key, `claude -p` would silently fall back to the subscription quota.
+    claudeApiKey = loadClaudeApiKey();
+    if (!claudeApiKey) {
+      const previewCmd = buildFastDecisionArgv(
+        input.harness,
+        input.observation,
+        input.prompt,
+        input.workspaceRoot,
+        input.model,
+        undefined,
+        input.questionCount,
+      );
+      return {
+        ok: false,
+        via: native ? "native" : "prompt",
+        durationMs: Date.now() - started,
+        commandPreview: formatCommandPreview(previewCmd.argv),
+        failure: "auth_required",
+        error: CLAUDE_API_KEY_MISSING_ERROR,
+      };
+    }
+  }
   const attempt = async (useNative: boolean, timeoutMs: number): Promise<StructuredVote> => {
     const outFile = path.join(os.tmpdir(), `swarm-decide-${randomUUID()}.json`);
     const structured: StructuredRequest | undefined = useNative
@@ -565,11 +591,14 @@ export async function runStructuredVote(input: StructuredVoteInput): Promise<Str
     );
     const commandPreview = formatCommandPreview(command.argv);
     try {
+      const env = claudeApiKey
+        ? { ...buildChildEnv(), ANTHROPIC_API_KEY: claudeApiKey }
+        : buildChildEnv();
       const run = await runCommand({
         argv: command.argv,
         cwd: input.workspaceRoot,
         timeoutMs,
-        env: buildChildEnv(),
+        env,
         stdin: command.stdin,
       });
       const extracted = extractStructuredReply(input.harness, command.via, run, timeoutMs, structured?.outFile);
@@ -592,7 +621,6 @@ export async function runStructuredVote(input: StructuredVoteInput): Promise<Str
     }
   };
 
-  const native = plannedStructuredVia(input.harness, input.shapeHash) === "native";
   const first = await attempt(native, input.timeoutMs);
   if (first.failure !== "schema_unsupported") return first;
   nativeUnsupported.add(
