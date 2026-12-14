@@ -58,7 +58,7 @@ Codex, Claude, and Antigravity one-shot CLIs go through [agent-orchestrator/src/
 |---|---|---|
 | `codex` | `codex exec` with `--sandbox read-only` and `--ask-for-approval never` | `codex-acp` |
 | `claude` | `claude -p` | `claude-agent-acp`, then the legacy `claude-code-acp` |
-| `agy` | `agy -p`, or `--print` / `--prompt` when help shows that flag; a prompt over 24,000 characters goes on stdin with no `-p`, because Windows caps a command line at 32,767 | the same binary with `acp` when help shows an ACP mode |
+| `agy` | `agy -p`, or `--print` / `--prompt` when help shows that flag; when the command line would pass 30,000 characters once Windows quotes it, the prompt goes on stdin with no `-p`, because Windows caps a command line at 32,767 | the same binary with `acp` when help shows an ACP mode |
 | `cursor` | `agent` print mode only when help shows `-p`, `--print`, or `--prompt` | `agent acp` |
 | `gemini` | `gemini` print mode when the binary exists and help shows a print flag | the same binary with `acp` when help shows an ACP mode |
 | `grok` | none | `grok agent stdio` |

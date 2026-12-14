@@ -36,13 +36,35 @@ export function clearAntigravityDetectionCache(): void {
 }
 
 /**
- * Windows caps a whole command line at 32,767 characters, so a longer prompt fails with spawn ENAMETOOLONG.
- * Past this length the prompt goes to agy on stdin instead: with no -p, agy reads a piped prompt in print mode.
+ * Windows caps a whole command line at 32,767 characters, so a longer one fails with spawn ENAMETOOLONG.
+ * Past this many characters, counted after Windows quoting and leaving room for a full executable path,
+ * the prompt goes to agy on stdin instead: with no -p, agy reads a piped prompt in print mode.
  */
-export const AGY_ARGV_PROMPT_LIMIT = 24_000;
+export const AGY_COMMAND_LINE_LIMIT = 30_000;
 
-export function agyPromptOnStdin(prompt: string): boolean {
-  return prompt.length > AGY_ARGV_PROMPT_LIMIT;
+/**
+ * Length of one argument once Node (libuv) quotes it for CreateProcess: an argument with a space, tab or
+ * quote is wrapped in quotes, each quote becomes \", and backslashes before a quote or the closing quote double.
+ */
+export function windowsArgLength(arg: string): number {
+  if (arg === "") return 2;
+  if (!/[ \t"]/.test(arg)) return arg.length;
+  let n = 2;
+  let slashes = 0;
+  for (let i = 0; i < arg.length; i++) {
+    const ch = arg[i];
+    if (ch === "\\") {
+      slashes++;
+      continue;
+    }
+    n += ch === '"' ? slashes * 2 + 2 : slashes + 1;
+    slashes = 0;
+  }
+  return n + slashes * 2;
+}
+
+function windowsCommandLineLength(argv: string[]): number {
+  return argv.reduce((sum, arg) => sum + windowsArgLength(arg), argv.length - 1);
 }
 
 export function buildAntigravityArgv(
@@ -54,13 +76,15 @@ export function buildAntigravityArgv(
 ): string[] {
   const flag = detection.promptFlag ?? "-p";
   const command = detection.command || getAntigravityCommand();
-  const argv = agyPromptOnStdin(prompt) ? [command] : [command, flag, prompt];
+  const rest: string[] = [];
   if (helpHasFlag(detection.helpSnippet ?? "", "--output-format")) {
-    argv.push("--output-format", "json");
+    rest.push("--output-format", "json");
   }
-  if (resumeSessionId) argv.push("--conversation", resumeSessionId);
-  for (const dir of addDirs) argv.push("--add-dir", dir);
-  return applyModel(argv, "agy", model);
+  if (resumeSessionId) rest.push("--conversation", resumeSessionId);
+  for (const dir of addDirs) rest.push("--add-dir", dir);
+  const withPrompt = applyModel([command, flag, prompt, ...rest], "agy", model);
+  if (windowsCommandLineLength(withPrompt) <= AGY_COMMAND_LINE_LIMIT) return withPrompt;
+  return applyModel([command, ...rest], "agy", model);
 }
 
 export async function runAntigravity(
@@ -135,7 +159,7 @@ export async function runAntigravity(
     argv,
     cwd: request.workspaceRoot,
     timeoutMs: request.timeoutMs ?? config.defaultTimeoutMs,
-    ...(agyPromptOnStdin(prompt) ? { stdin: prompt } : {}),
+    ...(argv.includes(prompt) ? {} : { stdin: prompt }),
   });
 
   const result = finalizeResult(
