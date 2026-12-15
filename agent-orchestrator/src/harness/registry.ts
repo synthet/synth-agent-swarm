@@ -109,6 +109,7 @@ export const HARNESS_SPECS: HarnessSpec[] = [
     acpFallbacks: [["claude-code-acp"]],
     notes: [
       "Print mode uses claude -p. ACP uses claude-agent-acp (npm @agentclientprotocol/claude-agent-acp) when it is already on PATH, then the legacy claude-code-acp.",
+      "Bills the API key: ANTHROPIC_API_KEY from the swarm repo's git-ignored .env (or SWARM_ENV_FILE / the environment). With no key the run fails instead of using the subscription.",
     ],
   },
   {

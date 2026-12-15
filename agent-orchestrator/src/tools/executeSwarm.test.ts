@@ -372,4 +372,46 @@ describe("resume", () => {
     expect(result.ok).toBe(true);
     expect(result.harnesses[0].commandPreview).toContain("--resume s-1 --fork-session");
   });
+
+  it("fails closed for claude over ACP when no API key is configured and passes it when present", async () => {
+    const savedKey = process.env.ANTHROPIC_API_KEY;
+    const savedEnvFile = process.env.SWARM_ENV_FILE;
+    const claudeAcp = classifyObservation({
+      spec: HARNESS_SPECS.find((item) => item.id === "claude")!,
+      cliOnPath: false,
+      cliHelp: "",
+      version: null,
+      acpOnPath: true,
+    });
+    try {
+      delete process.env.ANTHROPIC_API_KEY;
+      process.env.SWARM_ENV_FILE = "__nonexistent_swarm_env__/.env";
+      vi.mocked(spawnAcpProcess).mockClear();
+
+      const missing = await executeSwarm({
+        task: "say ok", harnesses: ["claude"], transport: "acp", mode: "judge", observations: [claudeAcp],
+      });
+      expect(missing.ok).toBe(false);
+      expect(missing.harnesses[0].error?.code).toBe("auth_required");
+      expect(vi.mocked(spawnAcpProcess)).not.toHaveBeenCalled();
+
+      process.env.ANTHROPIC_API_KEY = "sk-ant-test-acp-key";
+      vi.mocked(spawnAcpProcess).mockReturnValue({
+        write() {}, read: async () => null, kill() {}, diagnostics: () => "",
+      });
+      await executeSwarm({
+        task: "say ok", harnesses: ["claude"], transport: "acp", mode: "judge", observations: [claudeAcp],
+      });
+      expect(vi.mocked(spawnAcpProcess)).toHaveBeenCalledWith(
+        ["claude-agent-acp"],
+        expect.any(String),
+        { ANTHROPIC_API_KEY: "sk-ant-test-acp-key" },
+      );
+    } finally {
+      if (savedKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+      else process.env.ANTHROPIC_API_KEY = savedKey;
+      if (savedEnvFile === undefined) delete process.env.SWARM_ENV_FILE;
+      else process.env.SWARM_ENV_FILE = savedEnvFile;
+    }
+  });
 });

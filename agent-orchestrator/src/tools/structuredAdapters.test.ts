@@ -1,5 +1,7 @@
 import { readFileSync, rmSync } from "node:fs";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("node:fs", async (original) => {
   const actual = await original<typeof import("node:fs")>();
@@ -118,9 +120,21 @@ describe("buildFastDecisionArgv", () => {
 });
 
 describe("runStructuredVote fallback", () => {
+  const savedKey = process.env.ANTHROPIC_API_KEY;
+  const savedEnvFile = process.env.SWARM_ENV_FILE;
+
   beforeEach(() => {
     resetNativeSchemaCache();
     vi.mocked(runCommand).mockReset();
+    process.env.SWARM_ENV_FILE = path.join(tmpdir(), "no-such-dir-swarm-structured", ".env");
+    process.env.ANTHROPIC_API_KEY = "sk-ant-test-structured-key";
+  });
+
+  afterEach(() => {
+    if (savedKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = savedKey;
+    if (savedEnvFile === undefined) delete process.env.SWARM_ENV_FILE;
+    else process.env.SWARM_ENV_FILE = savedEnvFile;
   });
 
   it("retries once in prompt mode after a schema rejection and remembers it", async () => {
@@ -176,5 +190,29 @@ describe("runStructuredVote fallback", () => {
     });
     expect(vote).toMatchObject({ ok: false, failure: "timeout", via: "native" });
     expect(vi.mocked(runCommand)).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes ANTHROPIC_API_KEY in child env for claude and omits it from argv and preview", async () => {
+    vi.mocked(runCommand).mockResolvedValueOnce(run(fixture("claude.json")));
+    const vote = await runStructuredVote({
+      harness: "claude", observation: observation("claude"), prompt: "P",
+      schema: { type: "object" }, shapeHash: "test", model: "haiku", timeoutMs: 6000, workspaceRoot: ".",
+    });
+    expect(vote.ok).toBe(true);
+    expect(vote.commandPreview).not.toContain("sk-ant-test-structured-key");
+    const call = vi.mocked(runCommand).mock.calls[0]?.[0];
+    expect(call?.env?.ANTHROPIC_API_KEY).toBe("sk-ant-test-structured-key");
+    expect(call?.argv.join(" ")).not.toContain("sk-ant-test-structured-key");
+  });
+
+  it("fails closed for claude structured votes when no API key is configured", async () => {
+    delete process.env.ANTHROPIC_API_KEY;
+    const vote = await runStructuredVote({
+      harness: "claude", observation: observation("claude"), prompt: "P",
+      schema: { type: "object" }, shapeHash: "test", model: "haiku", timeoutMs: 6000, workspaceRoot: ".",
+    });
+    expect(vote).toMatchObject({ ok: false, failure: "auth_required" });
+    expect(vote.error).toMatch(/ANTHROPIC_API_KEY/);
+    expect(vi.mocked(runCommand)).not.toHaveBeenCalled();
   });
 });

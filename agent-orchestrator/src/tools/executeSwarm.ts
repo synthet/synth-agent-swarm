@@ -18,6 +18,7 @@ import { buildAntigravityArgv } from "../runners/antigravity.js";
 import { buildClaudeArgv } from "../runners/claude.js";
 import { buildCodexArgv } from "../runners/codex.js";
 import { runSubagentForRequest } from "../runners/index.js";
+import { CLAUDE_API_KEY_MISSING_ERROR, loadClaudeApiKey } from "../services/claudeApiKey.js";
 import { buildChildEnv, formatCommandPreview, runCommand } from "../services/commandRunner.js";
 import { withHarnessSlot } from "../services/harnessSlots.js";
 import { beginRun, endRun } from "../services/runRegistry.js";
@@ -47,7 +48,7 @@ import type {
   SubagentRequest,
   SubagentResult,
 } from "../types.js";
-import { finalizeResult } from "../runners/base.js";
+import { createErrorResult, finalizeResult } from "../runners/base.js";
 
 export interface ExecuteSwarmInput {
   task: string;
@@ -251,7 +252,21 @@ async function runPlan(
   }
 
   if (plan.transport === "acp") {
-    const io = spawnAcpProcess(argv, request.workspaceRoot);
+    let acpEnv: Record<string, string> | undefined;
+    if (plan.id === "claude") {
+      // Fail closed: without a key, claude-agent-acp would fall back to the subscription quota.
+      const apiKey = loadClaudeApiKey();
+      if (!apiKey) {
+        return {
+          ...createErrorResult("claude", CLAUDE_API_KEY_MISSING_ERROR, commandPreview, startedAt),
+          outcome: "auth_required",
+        };
+      }
+      acpEnv = { ANTHROPIC_API_KEY: apiKey };
+    }
+    const io = acpEnv
+      ? spawnAcpProcess(argv, request.workspaceRoot, acpEnv)
+      : spawnAcpProcess(argv, request.workspaceRoot);
     try {
       const turn = await runAcpTurn(io, {
         cwd: request.workspaceRoot,

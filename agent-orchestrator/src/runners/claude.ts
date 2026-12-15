@@ -1,4 +1,8 @@
 import {
+  CLAUDE_API_KEY_MISSING_ERROR,
+  loadClaudeApiKey,
+} from "../services/claudeApiKey.js";
+import {
   formatCommandPreview,
   runCommand,
 } from "../services/commandRunner.js";
@@ -151,10 +155,25 @@ export async function runClaude(
     );
   }
 
+  // Fail closed: without a key, `claude -p` would silently fall back to the subscription quota.
+  const apiKey = loadClaudeApiKey();
+  if (!apiKey) {
+    return {
+      ...createErrorResult(
+        "claude",
+        CLAUDE_API_KEY_MISSING_ERROR,
+        commandPreview,
+        startedAt,
+      ),
+      outcome: "auth_required",
+    };
+  }
+
   const run = await runCommand({
     argv,
     cwd: request.workspaceRoot,
     timeoutMs: request.timeoutMs ?? config.defaultTimeoutMs,
+    env: { ANTHROPIC_API_KEY: apiKey },
     ...(request.mode === "respond" ? { stdin: prompt } : {}),
   });
 
