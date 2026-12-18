@@ -4,7 +4,7 @@ paths: ["agent-orchestrator/**"]
 
 # synthet-agent-swarm package
 
-When changing [agent-orchestrator/](agent-orchestrator/):
+When changing [agent-orchestrator/](../../agent-orchestrator/):
 
 - Keep **review-only** defaults: `allowWrites: false`, Codex `read-only` sandbox, no bypass flags.
 - Do not use `shell: true` in `commandRunner` without documented justification.
