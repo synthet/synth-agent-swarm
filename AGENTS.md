@@ -6,8 +6,8 @@ Code review remains available as `mode: "review"`. The image-scoring usage this 
 
 ## Prerequisites
 
-1. Build the server: `cd agent-orchestrator && npm install && npm run build`
-2. Enable MCP: project [`.cursor/mcp.json`](.cursor/mcp.json) and/or global `~/.cursor/mcp.json` with `synthet-agent-swarm`
+1. Build and test the server in `agent-orchestrator/`: `npm install`, `npm run build`, `npm test`
+2. Enable MCP: project `.cursor/mcp.json` (git-ignored) and/or global `~/.cursor/mcp.json` with `synthet-agent-swarm`
 3. Reload MCP in Cursor (Settings -> Tools & MCP)
 
 MCP tools: `swarm_search`, `swarm_run`, `swarm_sessions`, `swarm_panel`, `swarm_decide`, `swarm_choice`, `swarm_score`, `swarm_noul`, `swarm_system_one`, `swarm_structured`. See [docs/api.md](docs/api.md).
@@ -58,15 +58,12 @@ Project-specific instructions in this file and nested instruction files govern t
 Reusable skills are authored in `.claude/skills/`; other harness trees are generated.
 Run installed helpers relative to their skill directory; run project checks from this workspace.
 Preserve user edits, credentials, model settings, permissions and unrelated configuration.
-Project build/test/lint commands were not detected; consult project documentation before executing checks.
-
 Installed library: 42 applicable skills. Synchronize explicitly; startup hooks never install updates.
 <!-- END FRAMEWORK SETUP -->
 
 <!-- FRAMEWORK RULE REFERENCES -->
 Read the always-on project rules before working:
 - `.claude/rules/external-cli-subagents.md`
-- `.claude/rules/karpathy-coding.md`
 - `.claude/rules/safety-and-secrets.md`
 - `.claude/rules/sdlc-core.md`
 <!-- END FRAMEWORK RULE REFERENCES -->
