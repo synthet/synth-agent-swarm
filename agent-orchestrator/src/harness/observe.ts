@@ -23,6 +23,7 @@ function specsForHost(): HarnessSpec[] {
       ...spec,
       command: `${agy} -p`,
       cliArgv: [agy, "-p"],
+      acpArgv: [agy, "acp"],
     };
   });
 }
@@ -103,12 +104,13 @@ export async function observeHarnesses(
         cliHelp = await helpText(["grok", "agent", "--help"], cwd, timeoutMs);
       }
 
+      const acpSupported = spec.id !== "agy" || !cliHelp || /\bacp\b/i.test(cliHelp);
       return classifyObservation({
         spec,
         cliOnPath: spec.id === "grok" ? false : cliOnPath,
         cliHelp,
         version,
-        acpOnPath: Boolean(acpToken) && acpOnPath,
+        acpOnPath: Boolean(acpToken) && acpOnPath && acpSupported,
         acpArgv,
       });
     }),

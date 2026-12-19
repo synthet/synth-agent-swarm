@@ -266,6 +266,19 @@ describe("classifyObservation", () => {
     expect(legacy.transports).toEqual(["cli", "acp"]);
   });
 
+  it("declares agy acp as a first-class ACP transport", () => {
+    expect(spec("agy").acpArgv).toEqual(["agy", "acp"]);
+    const row = classifyObservation({
+      spec: spec("agy"),
+      cliOnPath: true,
+      acpOnPath: true,
+      cliHelp: "  -p\n  --model\n  acp   Start the Agent Client Protocol (ACP) stdio server",
+      version: "1.6.1",
+    });
+    expect(row.acpArgv).toEqual(["agy", "acp"]);
+    expect(row.transports).toEqual(["cli", "acp"]);
+  });
+
   it("does not treat a help timeout as an ACP transport", () => {
     const row = classifyObservation({
       spec: spec("cursor"),
