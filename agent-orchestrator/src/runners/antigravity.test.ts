@@ -84,6 +84,21 @@ describe("buildAntigravityArgv", () => {
     ]);
   });
 
+  it("adds --sandbox and --disable-slash-commands when advertised in agy --help", () => {
+    const detection: AgentDetectionInfo = {
+      available: true,
+      command: "agy",
+      mode: "prompt",
+      version: "1.6.1",
+      notes: [],
+      promptFlag: "-p",
+      helpSnippet: "  -p\n  --sandbox\n  --disable-slash-commands\n  --output-format",
+    };
+    expect(buildAntigravityArgv("hello", detection, ["/repo/blind"], "gemini-4-neon-high")).toEqual([
+      "agy", "--model", "gemini-4-neon-high", "-p", "hello", "--sandbox", "--disable-slash-commands", "--output-format", "json", "--add-dir", "/repo/blind",
+    ]);
+  });
+
   it("resumes a conversation by id", () => {
     const detection: AgentDetectionInfo = {
       available: true, command: "agy", mode: "prompt", version: "1.5.0", notes: [], promptFlag: "-p",

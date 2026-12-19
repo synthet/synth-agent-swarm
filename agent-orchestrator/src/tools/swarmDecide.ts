@@ -35,15 +35,15 @@ import type { CommandRunResult, HarnessId } from "../types.js";
 export type { ChoiceAnswer, NoulAnswer, ScoreAnswer, StructuredAnswer } from "../services/structuredOutput.js";
 
 /**
- * October 2026 default lightweight / flash coding models per harness.
- * Used when model is omitted, "lightweight", or "flash".
+ * Default lightweight / flash coding models per harness (verified against live
+ * CLI catalogs on 2026-12-19). Used when model is omitted, "lightweight", or "flash".
  */
 export const LIGHTWEIGHT_MODELS: Record<HarnessId, string> = {
   claude: "haiku",
   codex: "gpt-6-luna",
   cursor: "composer-2.5",
-  agy: "gemini-3.8-flash-medium",
-  gemini: "gemini-3.8-flash-medium",
+  agy: "gemini-4-hydrogen-medium",
+  gemini: "gemini-4-hydrogen-medium",
   grok: "grok-build-0.1",
   ant: "claude-haiku-5-5",
 };

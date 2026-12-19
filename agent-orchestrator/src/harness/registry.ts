@@ -117,9 +117,10 @@ export const HARNESS_SPECS: HarnessSpec[] = [
     title: "Antigravity",
     command: "agy -p",
     cliArgv: ["agy", "-p"],
-    acpArgv: null,
+    acpArgv: ["agy", "acp"],
     notes: [
       "Antigravity replaced the Gemini CLI. A search for gemini also returns this row.",
+      "Supports one-shot print mode (agy -p) and ACP stdio mode (agy acp).",
     ],
   },
   {

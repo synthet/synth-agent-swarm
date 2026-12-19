@@ -77,7 +77,14 @@ export function buildAntigravityArgv(
   const flag = detection.promptFlag ?? "-p";
   const command = detection.command || getAntigravityCommand();
   const rest: string[] = [];
-  if (helpHasFlag(detection.helpSnippet ?? "", "--output-format")) {
+  const help = detection.helpSnippet ?? "";
+  if (helpHasFlag(help, "--sandbox")) {
+    rest.push("--sandbox");
+  }
+  if (helpHasFlag(help, "--disable-slash-commands")) {
+    rest.push("--disable-slash-commands");
+  }
+  if (helpHasFlag(help, "--output-format")) {
     rest.push("--output-format", "json");
   }
   if (resumeSessionId) rest.push("--conversation", resumeSessionId);

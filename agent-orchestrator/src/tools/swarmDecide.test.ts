@@ -13,11 +13,11 @@ import {
 import type { HarnessObservation } from "../harness/registry.js";
 
 describe("swarmDecide", () => {
-  it("maps each harness to its October 2026 lightweight model by default", () => {
+  it("maps each harness to its lightweight model by default", () => {
     expect(resolveLightweightModel("claude")).toBe("haiku");
     expect(resolveLightweightModel("codex", "lightweight")).toBe("gpt-6-luna");
     expect(resolveLightweightModel("cursor", "flash")).toBe("composer-2.5");
-    expect(resolveLightweightModel("agy", "auto")).toBe("gemini-3.8-flash-medium");
+    expect(resolveLightweightModel("agy", "auto")).toBe("gemini-4-hydrogen-medium");
     expect(resolveLightweightModel("grok")).toBe("grok-build-0.1");
     expect(resolveLightweightModel("ant")).toBe("claude-haiku-5-5");
     expect(resolveLightweightModel("claude", "claude-sonnet-5-5")).toBe("claude-sonnet-5-5");
