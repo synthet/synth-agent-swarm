@@ -20,7 +20,7 @@ describe("swarmDecide", () => {
     expect(resolveLightweightModel("agy", "auto")).toBe("gemini-4-hydrogen-medium");
     expect(resolveLightweightModel("grok")).toBe("grok-build-0.1");
     expect(resolveLightweightModel("ant")).toBe("claude-haiku-5-5");
-    expect(resolveLightweightModel("claude", "claude-sonnet-5-5")).toBe("claude-sonnet-5-5");
+    expect(resolveLightweightModel("claude", "claude-sonnet-5-6")).toBe("claude-sonnet-5-6");
     expect(Object.keys(LIGHTWEIGHT_MODELS)).toContain("claude");
   });
 

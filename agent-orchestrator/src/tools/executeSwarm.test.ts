@@ -346,7 +346,7 @@ describe("resume", () => {
     });
     expect(result.ok).toBe(true);
     expect(result.harnesses[0].commandPreview).toContain("ant messages create");
-    expect(result.harnesses[0].commandPreview).toContain("--model claude-opus-5-5");
+    expect(result.harnesses[0].commandPreview).toContain("--model claude-opus-5-6");
     expect(result.harnesses[0].commandPreview).not.toContain("UNIQUE-ANT-PROMPT");
   });
 

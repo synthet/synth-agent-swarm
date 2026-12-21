@@ -24,7 +24,7 @@ describe("ant messages request", () => {
   it("puts the model on flags and the prompt on stdin", () => {
     expect(antMessagesArgv()).toEqual([
       "ant", "messages", "create", "--format", "json",
-      "--model", "claude-opus-5-5", "--max-tokens", "4096",
+      "--model", "claude-opus-5-6", "--max-tokens", "4096",
     ]);
     expect(antMessagesArgv("claude-haiku-5-5", { maxTokens: 32, transform: "content.0.text" })).toEqual([
       "ant", "messages", "create", "--format", "json",
@@ -41,7 +41,7 @@ describe("ant messages request", () => {
       exitCode: 0,
       stdout: JSON.stringify({
         type: "message",
-        model: "claude-opus-5-5",
+        model: "claude-opus-5-6",
         content: [{ type: "text", text: "Pong" }],
         usage: { input_tokens: 18, output_tokens: 5 },
       }),
