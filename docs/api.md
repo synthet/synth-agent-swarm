@@ -234,7 +234,7 @@ Run, swarm and panel artifact directories have a unique suffix after the timesta
 
 ## Config
 
-`allowedAgents` in `.agent-orchestrator.json` replaces the default list. A file that names only `codex`, `antigravity`, and `claude` does not select `cursor`, `gemini`, `grok`, or `ant`. `antigravity` and `agy` are the same harness. `ant` sends one Messages API request with the signed-in `ant` profile. When the run names no model, that request uses `claude-opus-5-5`. Omitting `harnesses` probes that API with one token: credits keep `ant` and skip `claude`; a no-credit response keeps `claude -p` and skips `ant`. A named harness list is unchanged.
+`allowedAgents` in `.agent-orchestrator.json` replaces the default list. A file that names only `codex`, `antigravity`, and `claude` does not select `cursor`, `gemini`, `grok`, or `ant`. `antigravity` and `agy` are the same harness. `ant` sends one Messages API request with the signed-in `ant` profile. When the run names no model, that request uses `claude-opus-5-6`. Omitting `harnesses` probes that API with one token: credits keep `ant` and skip `claude`; a no-credit response keeps `claude -p` and skips `ant`. A named harness list is unchanged.
 
 The `claude` harness (CLI, ACP, and structured decision tools) runs on `ANTHROPIC_API_KEY` loaded from the swarm repo's git-ignored `.env` (or `SWARM_ENV_FILE`), falling back to the process environment. When no key is found, live `claude` runs fail closed with `auth_required` instead of billing a Claude subscription. The key is injected only into `claude` child processes and does not alter `ant`'s signed-in profile.
 

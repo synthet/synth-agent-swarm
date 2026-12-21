@@ -9,7 +9,7 @@ import type { OrchestratorConfig, SubagentRequest, SubagentResult } from "../typ
 import { finalizeResult } from "./base.js";
 
 /** The Messages API requires a model. This is the quickstart model when a run names none. */
-export const ANT_DEFAULT_MODEL = "claude-opus-5-5";
+export const ANT_DEFAULT_MODEL = "claude-opus-5-6";
 export const ANT_MAX_TOKENS = 4096;
 
 export function antMessagesArgv(
