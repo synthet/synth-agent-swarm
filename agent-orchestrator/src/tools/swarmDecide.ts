@@ -70,10 +70,10 @@ export const DECIDE_DEFAULT_TIMEOUT_MS = 30000;
 
 /**
  * Harnesses that need longer than DECIDE_DEFAULT_TIMEOUT_MS. Live agy calls took
- * 46-63 s on 2026-12-24 (agy 1.6.4), and agy's logs show 25-33 s of that between
- * taking the prompt and the first model reply. The cause of that gap is unknown.
- * agy's changelog says one-shot runs block until MCP servers load, but in one run
- * the working servers had listed their tools before the prompt was sent.
+ * 46-63 s on 2026-12-24 (agy 1.6.4), and agy's logs show 27-38 s of that between
+ * sending the prompt and the first model reply. The cause of that gap is unknown.
+ * agy's changelog says one-shot runs block until MCP servers load, but the logs
+ * don't show that this is the reason.
  */
 const DECIDE_HARNESS_TIMEOUT_MS: Partial<Record<HarnessId, number>> = { agy: 120000 };
 
