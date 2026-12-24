@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { HarnessObservation, SwarmError } from "../harness/registry.js";
 import {
-  DECIDE_DEFAULT_TIMEOUT_MS,
+  DECIDE_MAX_TIMEOUT_MS,
   swarmDecideTool,
   type StructuredAnswer,
   type SwarmDecideInput,
@@ -23,7 +23,7 @@ const criteriaObject = z.record(z.string().min(1).max(80), z.string().min(1).max
 const criteriaList = z.array(z.string().min(1).max(500)).min(1).max(20);
 const model = z.string().min(1).max(200).optional();
 const harnesses = z.array(z.string().min(1).max(40)).max(6).optional();
-const timeoutMs = z.number().int().positive().max(60000).optional();
+const timeoutMs = z.number().int().positive().max(DECIDE_MAX_TIMEOUT_MS).optional();
 const dryRun = z.boolean().optional().default(false);
 const questionId = z.string().min(1).max(120).optional().default("answer");
 
@@ -140,7 +140,7 @@ async function decideOne(
     questions: { [input.question_id]: spec },
     model: input.model,
     harnesses: input.harnesses,
-    timeoutMs: input.timeoutMs ?? DECIDE_DEFAULT_TIMEOUT_MS,
+    timeoutMs: input.timeoutMs,
     dryRun: input.dryRun ?? false,
   }, observations));
 }
@@ -175,7 +175,7 @@ export function swarmSystemOneTool(
     questions: input.questions,
     model: input.model,
     harnesses: input.harnesses,
-    timeoutMs: input.timeoutMs ?? DECIDE_DEFAULT_TIMEOUT_MS,
+    timeoutMs: input.timeoutMs,
     dryRun: input.dryRun ?? false,
   }, observations).then(toJevEnvelope);
 }

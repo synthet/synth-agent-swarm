@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   aggregateVotes,
+  decideTimeoutMs,
   DECIDE_PREFERRED_ORDER,
   buildDecisionPrompt,
   extractJsonObject,
@@ -11,6 +13,7 @@ import {
   swarmDecideTool,
 } from "./swarmDecide.js";
 import type { HarnessObservation } from "../harness/registry.js";
+import type { HarnessId } from "../types.js";
 
 describe("swarmDecide", () => {
   it("maps each harness to its lightweight model by default", () => {
@@ -101,9 +104,21 @@ describe("swarmDecide", () => {
     expect(DECIDE_PREFERRED_ORDER).toEqual(["claude", "codex", "ant", "agy", "cursor", "grok", "gemini"]);
   });
 
-  it("defaults to a 30 s timeout, which fits the claude CLI", () => {
+  it("defaults to 30 s, and to 120 s for agy, which starts answering late", () => {
     const parsed = swarmDecideInputSchema.parse({ state: "x", questions: { n: { type: "noul" } } });
-    expect(parsed.timeoutMs).toBe(30000);
+    expect(parsed.timeoutMs).toBeUndefined();
+    expect(decideTimeoutMs("claude", parsed.timeoutMs)).toBe(30000);
+    expect(decideTimeoutMs("agy", parsed.timeoutMs)).toBe(120000);
+    expect(decideTimeoutMs("agy", 5000)).toBe(5000);
+    expect(swarmDecideInputSchema.safeParse({ ...parsed, timeoutMs: 120000 }).success).toBe(true);
+    expect(swarmDecideInputSchema.safeParse({ ...parsed, timeoutMs: 120001 }).success).toBe(false);
+  });
+
+  it("documents the default model of every harness it lists", () => {
+    const docs = readFileSync(new URL("../../../docs/api.md", import.meta.url), "utf8");
+    const listed = [...docs.matchAll(/`(\w+)` \$\\to\$ `([^`]+)`/g)].map(([, harness, model]) => [harness, model]);
+    expect(listed.length).toBeGreaterThan(0);
+    for (const [harness, model] of listed) expect([harness, model]).toEqual([harness, LIGHTWEIGHT_MODELS[harness as HarnessId]]);
   });
 
   it("requires criteria for choice and score questions", () => {
