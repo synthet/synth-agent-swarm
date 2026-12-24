@@ -12,6 +12,7 @@
 - `claude` harness (CLI, ACP, and structured decisions) now runs on `ANTHROPIC_API_KEY` from the repo's git-ignored `.env` (or `SWARM_ENV_FILE` / environment) and fails closed instead of falling back to subscription quota.
 - Gemini CLI is retired from default runs, because Google refuses personal sign-in. Naming it still runs it.
 - Cursor uses ACP under `auto` when a model is set.
+- The command line loads the MCP server library only to start the server, so `run`, `decide` and the other commands start faster.
 
 ### Fixed
 
