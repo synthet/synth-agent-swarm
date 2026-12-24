@@ -270,9 +270,11 @@ export function buildFastDecisionArgv(
     return { argv, stdin: prompt, via };
   }
   if (harness === "cursor") {
+    // On Windows agent is a batch launcher, which refuses a multi-line argument.
+    // Without a prompt argument, print mode reads the prompt from stdin.
     const flag = observation.promptFlag ?? "-p";
-    const base = ["agent", flag, prompt, "--mode=ask", "--output-format", "json"];
-    return { argv: observation.modelFlag ? applyModel(base, "cursor", model) : base, via };
+    const base = ["agent", flag, "--mode=ask", "--output-format", "json"];
+    return { argv: observation.modelFlag ? applyModel(base, "cursor", model) : base, stdin: prompt, via };
   }
   if (harness === "ant") {
     return {

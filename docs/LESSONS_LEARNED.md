@@ -56,6 +56,7 @@ Every jev-like tool now sends one strict JSON Schema per request, and the enforc
 - `codex exec --output-schema` is OpenAI strict mode. It rejects a schema without `additionalProperties: false` with `invalid_json_schema` (exit 1). `-o` writes the final message to a file, which is cleaner than scraping stdout.
 - `agy --json-schema` takes a path and returns `structured_output` in its envelope.
 - Cursor's `agent` has no schema flag. On Windows, `agent` may resolve to Grok's `agent.exe`, whose help *does* show `--json-schema`; don't trust that help for Cursor.
+- In December 2026 Cursor's own updater began pointing `agent` at a merged Cursor and Grok CLI (`grok 2.0.25 [unified]`), signed in with cursor.com. It and the older Cursor CLI both read the prompt from stdin when `-p` has none, and both accept `--mode=ask`. Only the merged one has `--prompt-file`.
 
 Keep schemas index-only (`q0`, `o0`) with every property required. That fits every provider's strict subset and lets the schema cache hit by shape. Validate every reply locally anyway, and fail closed rather than repair.
 

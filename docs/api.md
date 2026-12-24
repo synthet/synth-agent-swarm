@@ -166,7 +166,8 @@ Each request compiles to one strict JSON Schema. Property names are indexes (`q0
 | `ant` | `output_config.format` in the request body. Grammar-constrained decoding. |
 | `agy` | `--output-format json --json-schema <file>`; reads `structured_output`. |
 | `grok` | `--output-format json --json-schema`. Reply shape not yet verified live. |
-| `cursor`, `gemini` | Prompt only. |
+| `cursor` | Prompt only, sent on stdin, because the Windows `agent.cmd` launcher refuses a multi-line argument. |
+| `gemini` | Prompt only. |
 
 Every reply is validated locally whatever the transport, and fails closed. A missing or extra key, an index outside the options, a non-integer score, or a value outside [0, 1] fails that vote. Nothing is filled in. Probabilities are renormalised locally, and `confidence` is the probability of the chosen index. If a harness rejects the schema or its flag, the vote retries once in prompt mode within the remaining time. Until restart, the server keeps that schema shape on prompt mode for that harness, or the whole harness when the flag itself is unknown.
 
