@@ -1,10 +1,13 @@
 #!/usr/bin/env node
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { runCli } from "./cli.js";
-import { registerSwarmTools } from "./tools/register.js";
 
 async function startMcpServer(): Promise<void> {
+  // Loaded here, because the MCP library is most of the start time and the commands don't use it.
+  const [{ McpServer }, { StdioServerTransport }, { registerSwarmTools }] = await Promise.all([
+    import("@modelcontextprotocol/sdk/server/mcp.js"),
+    import("@modelcontextprotocol/sdk/server/stdio.js"),
+    import("./tools/register.js"),
+  ]);
   const server = new McpServer({
     name: "synthet-agent-swarm",
     version: "0.1.1",

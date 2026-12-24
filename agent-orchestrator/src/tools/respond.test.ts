@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import * as nodeModule from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -83,24 +84,43 @@ describe("respond mode", () => {
 describe("run --request", () => {
   const entry = join(dirname(fileURLToPath(import.meta.url)), "../../dist/index.js");
 
-  it("answers malformed and invalid requests with one JSON line and exit 2", () => {
+  // One process start per case, so a slow start on a cold or busy machine does not use up a limit
+  // that four starts share.
+  it.each([
+    ["malformed JSON", "{not json"],
+    ["an invalid request", JSON.stringify({ task: "", mode: "respond" })],
+    ["a missing file", undefined],
+  ])("answers %s with one JSON line and exit 2", (_name, content) => {
     const dir = mkdtempSync(join(tmpdir(), "swarm-request-"));
     try {
-      const bad = join(dir, "bad.json");
-      writeFileSync(bad, "{not json");
-      const invalid = join(dir, "invalid.json");
-      writeFileSync(invalid, JSON.stringify({ task: "", mode: "respond" }));
-      for (const file of [bad, invalid, join(dir, "missing.json")]) {
-        const run = spawnSync(process.execPath, [entry, "run", "--request", file], { encoding: "utf8" });
-        expect(run.status, file).toBe(2);
-        const lines = run.stdout.trim().split("\n");
-        expect(lines).toHaveLength(1);
-        expect(JSON.parse(lines[0])).toMatchObject({ ok: false, error: { code: "invalid_arguments" } });
-      }
-      const stdin = spawnSync(process.execPath, [entry, "run", "--request", "-"], { encoding: "utf8", input: "[]" });
-      expect(stdin.status).toBe(2);
+      const file = join(dir, "request.json");
+      if (content !== undefined) writeFileSync(file, content);
+      const run = spawnSync(process.execPath, [entry, "run", "--request", file], { encoding: "utf8" });
+      expect(run.status).toBe(2);
+      const lines = run.stdout.trim().split("\n");
+      expect(lines).toHaveLength(1);
+      expect(JSON.parse(lines[0])).toMatchObject({ ok: false, error: { code: "invalid_arguments" } });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("reads a request from stdin", () => {
+    const run = spawnSync(process.execPath, [entry, "run", "--request", "-"], { encoding: "utf8", input: "[]" });
+    expect(run.status).toBe(2);
+  });
+
+  // module.registerHooks needs Node 22.15.
+  it.skipIf(!("registerHooks" in nodeModule))("does not load the MCP server library for a command", () => {
+    const hooks = `import { registerHooks } from "node:module";
+      registerHooks({ load(url, context, next) {
+        if (url.includes("@modelcontextprotocol")) process.stderr.write("LOADED " + url + "\\n");
+        return next(url, context);
+      } });`;
+    const run = spawnSync(process.execPath, [
+      "--import", `data:text/javascript,${encodeURIComponent(hooks)}`, entry, "run", "--request", "-",
+    ], { encoding: "utf8", input: "[]" });
+    expect(run.status).toBe(2);
+    expect(run.stderr).not.toContain("LOADED");
   });
 });
