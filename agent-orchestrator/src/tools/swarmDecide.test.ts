@@ -13,7 +13,7 @@ import {
   swarmDecideInputSchema,
   swarmDecideTool,
 } from "./swarmDecide.js";
-import type { HarnessObservation } from "../harness/registry.js";
+import { classifyObservation, HARNESS_SPECS, type HarnessObservation } from "../harness/registry.js";
 
 describe("swarmDecide", () => {
   it("maps each harness to its lightweight model by default", () => {
@@ -144,11 +144,15 @@ describe("swarmDecide", () => {
         chmodSync(launcher, 0o755);
       }
       process.env.PATH = `${dir}${path.delimiter}${savedPath}`;
+      const cursor = classifyObservation({
+        spec: HARNESS_SPECS.find((spec) => spec.id === "cursor")!,
+        cliOnPath: true, cliHelp: "-p --model", version: "test", acpOnPath: false,
+      });
       const result = await swarmDecideTool({
         state: { note: 'Line one\nLine "two": 100% & <b>' },
         questions: { ok: { type: "noul", instructions: "Holds?" } },
         harnesses: ["cursor"], timeoutMs: 30000, dryRun: false,
-      });
+      }, [cursor]);
       expect(result.votes[0].error).toBeUndefined();
       expect(result).toMatchObject({ ok: true, model: "cursor:composer-2.5", answers: { ok: { type: "noul", noul: 0.9 } } });
       expect(result.votes[0].answers!.ok).toMatchObject({ explanation: "--model composer-2.5 -p --mode=ask --output-format json" });
