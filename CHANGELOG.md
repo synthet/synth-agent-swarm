@@ -15,6 +15,7 @@
 
 ### Fixed
 
+- `swarm_decide` and its single-question tools give `agy` 120 s by default, and accept up to 120 s. A one-shot `agy` run waits for the user's MCP servers before its first model request, so the 30 s default timed out.
 - `run_judge_panel` publishes `modelChains`. Its MCP schema now comes from the validated one, so the two can't drift.
 - ACP errors keep the peer's code and message instead of a generic line.
 - ACP runs now apply the requested model through the session's model option, restore the previous default afterwards, and stop before any prompt if the model can't be confirmed. The model used to be dropped silently.

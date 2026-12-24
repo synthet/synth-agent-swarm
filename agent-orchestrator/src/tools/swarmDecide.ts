@@ -68,6 +68,23 @@ export const NATIVE_SCHEMA_HARNESSES: ReadonlySet<HarnessId> = new Set<HarnessId
  */
 export const DECIDE_DEFAULT_TIMEOUT_MS = 30000;
 
+/**
+ * Harnesses that need longer than DECIDE_DEFAULT_TIMEOUT_MS. Live agy calls took
+ * 46-63 s on 2026-12-24 (agy 1.6.4, 13-14 MCP servers): 25-33 s passed between
+ * agy taking the prompt and its first model reply, and the rest was startup and
+ * about 5 s of generation. The agy changelog says one-shot runs block until the
+ * user's MCP servers have loaded, and no flag skips them.
+ */
+const DECIDE_HARNESS_TIMEOUT_MS: Partial<Record<HarnessId, number>> = { agy: 120000 };
+
+/** Longest limit a caller can ask for. */
+export const DECIDE_MAX_TIMEOUT_MS = 120000;
+
+/** The caller's limit, or the harness's default. */
+export function decideTimeoutMs(harness: HarnessId, requested?: number): number {
+  return requested ?? DECIDE_HARNESS_TIMEOUT_MS[harness] ?? DECIDE_DEFAULT_TIMEOUT_MS;
+}
+
 /** Default fallback order when no harness is named. ant is paid API use, so it follows the CLIs. */
 export const DECIDE_PREFERRED_ORDER: HarnessId[] = ["claude", "codex", "ant", "agy", "cursor", "grok", "gemini"];
 
@@ -97,7 +114,7 @@ export const swarmDecideInputSchema = z.object({
   questions: z.record(z.string().min(1).max(120), questionSpecSchema),
   harnesses: z.array(z.string().min(1).max(40)).max(6).optional(),
   model: z.string().min(1).max(200).optional(),
-  timeoutMs: z.number().int().positive().max(60000).optional().default(DECIDE_DEFAULT_TIMEOUT_MS),
+  timeoutMs: z.number().int().positive().max(DECIDE_MAX_TIMEOUT_MS).optional(),
   dryRun: z.boolean().optional().default(false),
 });
 
@@ -796,7 +813,6 @@ export async function swarmDecideTool(
   const requestId = randomUUID();
   const workspaceRoot = getWorkspaceRoot();
   const config = loadConfig(workspaceRoot);
-  const timeoutMs = clampTimeout(input.timeoutMs ?? DECIDE_DEFAULT_TIMEOUT_MS, config);
   const base = { dryRun: Boolean(input.dryRun), schemaVersion: DECIDE_SCHEMA_VERSION, requestId };
 
   let compiled: CompiledDecisionSchema;
@@ -894,7 +910,7 @@ export async function swarmDecideTool(
         schema: compiled.schema,
         shapeHash: compiled.shapeHash,
         model,
-        timeoutMs,
+        timeoutMs: clampTimeout(decideTimeoutMs(harnessId, input.timeoutMs), config),
         workspaceRoot,
         questionCount,
       });

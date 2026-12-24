@@ -24,7 +24,9 @@ import {
   nativeSchemaDisabled,
   resetNativeSchemaCache,
   runStructuredVote,
+  swarmDecideTool,
 } from "./swarmDecide.js";
+import { swarmNoulTool } from "./swarmJev.js";
 
 function fixture(name: string): string {
   return readFileSync(new URL(`./__fixtures__/structured/${name}`, import.meta.url), "utf8");
@@ -127,6 +129,19 @@ describe("buildFastDecisionArgv", () => {
       expect(command.via).toBe("prompt");
       expect(command.argv).not.toContain("--json-schema");
     }
+  });
+});
+
+describe("decision time limits", () => {
+  it("gives agy 120 s and the other harnesses 30 s when the caller names no limit", async () => {
+    vi.mocked(runCommand).mockReset().mockResolvedValue(run("", 1));
+    const observations = [observation("agy"), observation("codex")];
+    await swarmDecideTool({
+      state: "x", questions: { n: { type: "noul" } }, harnesses: ["agy", "codex"], dryRun: false,
+    }, observations);
+    await swarmNoulTool({ state: "x", instructions: "Holds?", harnesses: ["agy"], dryRun: false, question_id: "answer" }, observations);
+    const limits = vi.mocked(runCommand).mock.calls.map(([call]) => [call.argv[0], call.timeoutMs]);
+    expect(limits).toEqual([["agy", 120000], ["codex", 30000], ["agy", 120000]]);
   });
 });
 
