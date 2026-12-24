@@ -144,7 +144,7 @@ Lists runs and sessions. It contains no prompts or replies.
 
 ## swarm_decide
 
-Fast, zero-tool Jev-compatible structured decision engine (`noul`, `choice`, `score`) over lightweight flash coding models (`claude` $\to$ `haiku`, `codex` $\to$ `gpt-6-luna`, `cursor` $\to$ `composer-2.5`, `agy` $\to$ `gemini-3.8-flash-medium`, `grok` $\to$ `grok-build-0.1`, `ant` $\to$ `claude-haiku-5-5`).
+Fast, zero-tool Jev-compatible structured decision engine (`noul`, `choice`, `score`) over lightweight flash coding models (`claude` $\to$ `haiku`, `codex` $\to$ `gpt-6-luna`, `cursor` $\to$ `composer-2.5`, `agy` $\to$ `gemini-4-hydrogen-medium`, `grok` $\to$ `grok-build-0.1`, `ant` $\to$ `claude-haiku-5-5`).
 
 | Field | Role |
 |---|---|
@@ -152,7 +152,7 @@ Fast, zero-tool Jev-compatible structured decision engine (`noul`, `choice`, `sc
 | `questions` | Map of question IDs to `{ type: "noul" \| "choice" \| "score", instructions?: string, criteria?: string[] \| Record<string, string> }`. `choice` and `score` need non-empty `criteria`. |
 | `harnesses` | Optional array of harness IDs. Defaults to the first available of `claude`, `codex`, `ant`, `agy`, `cursor`, `grok`, `gemini`. Several harnesses run in parallel and aggregate. |
 | `model` | Optional model override (defaults to `"lightweight"` per-harness flash model). |
-| `timeoutMs` | Default 30000 ms, max 60000. The claude CLI alone takes 8–13 s per call. For about 4 s, pass `harnesses: ["ant"]` (paid API). |
+| `timeoutMs` | Default 30000 ms, or 120000 for `agy`; max 120000. A value you pass applies to every harness. Expect 45–65 s from `agy` when you have many Antigravity MCP servers: its one-shot runs wait for them to load before the first model request. The claude CLI alone takes 8–13 s per call. For about 4 s, pass `harnesses: ["ant"]` (paid API). |
 | `dryRun` | Default false. |
 
 ### Structured output
