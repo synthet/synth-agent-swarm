@@ -152,7 +152,7 @@ Fast, zero-tool Jev-compatible structured decision engine (`noul`, `choice`, `sc
 | `questions` | Map of question IDs to `{ type: "noul" \| "choice" \| "score", instructions?: string, criteria?: string[] \| Record<string, string> }`. `choice` and `score` need non-empty `criteria`. |
 | `harnesses` | Optional array of harness IDs. Defaults to the first available of `claude`, `codex`, `ant`, `agy`, `cursor`, `grok`, `gemini`. Several harnesses run in parallel and aggregate. |
 | `model` | Optional model override (defaults to `"lightweight"` per-harness flash model). |
-| `timeoutMs` | Default 30000 ms, or 120000 for `agy`; max 120000. A value you pass applies to every harness. Expect 45–65 s from `agy` when you have many Antigravity MCP servers: its one-shot runs wait for them to load before the first model request. The claude CLI alone takes 8–13 s per call. For about 4 s, pass `harnesses: ["ant"]` (paid API). |
+| `timeoutMs` | Default 30000 ms, or 120000 for `agy`; max 120000. A value you pass applies to every harness. `agy` took 46–63 s per call when measured (agy 1.6.4, 2026-12-24), with 27–38 s of that between sending the prompt and the first model reply. The cause of that gap is unknown. The claude CLI alone takes 8–13 s per call. For about 4 s, pass `harnesses: ["ant"]` (paid API). |
 | `dryRun` | Default false. |
 
 ### Structured output
