@@ -16,6 +16,7 @@ vi.mock("../services/commandRunner.js", async (original) => {
 import type { HarnessObservation } from "../harness/registry.js";
 import { HARNESS_SPECS } from "../harness/registry.js";
 import { runCommand } from "../services/commandRunner.js";
+import { wrapWindowsCmdInvocation } from "../services/resolveExecutable.js";
 import type { CommandRunResult, HarnessId } from "../types.js";
 import {
   buildFastDecisionArgv,
@@ -110,6 +111,16 @@ describe("buildFastDecisionArgv", () => {
     expect(JSON.parse(ant.stdin!)).toMatchObject({ output_config: { format: { type: "json_schema", schema: { type: "object" } } } });
     expect(ant.argv).not.toContain("--transform");
     expect(ant.argv).toContain("856");
+  });
+
+  it("sends the Cursor prompt on stdin, so agent.cmd can start with a multi-line prompt", () => {
+    const prompt = 'Line one\nLine "two" & 100% <three>';
+    const command = buildFastDecisionArgv("cursor", observation("cursor"), prompt, "W", "composer-2.5");
+    expect(command.stdin).toBe(prompt);
+    expect(command.argv).toEqual(["agent", "--model", "composer-2.5", "-p", "--mode=ask", "--output-format", "json"]);
+    expect(() => wrapWindowsCmdInvocation("agent.cmd", command.argv.slice(1), {})).not.toThrow();
+    // The batch guard itself stays: the same prompt as an argument is still refused.
+    expect(() => wrapWindowsCmdInvocation("agent.cmd", ["-p", prompt], {})).toThrow(/batch launcher/);
   });
 
   it("keeps cursor and gemini prompt-only", () => {

@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   aggregateVotes,
@@ -12,7 +14,7 @@ import {
   swarmDecideInputSchema,
   swarmDecideTool,
 } from "./swarmDecide.js";
-import type { HarnessObservation } from "../harness/registry.js";
+import { classifyObservation, HARNESS_SPECS, type HarnessObservation } from "../harness/registry.js";
 import type { HarnessId } from "../types.js";
 
 describe("swarmDecide", () => {
@@ -133,6 +135,46 @@ describe("swarmDecide", () => {
     expect(prompt).toContain("0 = allow: Run");
     expect(prompt).toContain('"probs":{"o0":"<0..1>","o1":"<0..1>"}');
   });
+
+  it("gets a validated answer through a real agent launcher with a multi-line prompt", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "swarm-cursor-"));
+    const savedPath = process.env.PATH;
+    try {
+      // Stands in for the Cursor CLI: a batch launcher on Windows, a shell script elsewhere. It answers
+      // in the CLI's documented json shape, and only when the whole prompt arrived on stdin.
+      const script = path.join(dir, "agent.mjs");
+      writeFileSync(script, `
+        let prompt = "";
+        for await (const chunk of process.stdin) prompt += chunk;
+        const whole = prompt.startsWith("You are") && prompt.includes('100% & <b>') && prompt.trimEnd().endsWith("prose.");
+        const answer = { answers: { q0: { p: whole ? 0.9 : 0.1, why: process.argv.slice(2).join(" ") } } };
+        console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: JSON.stringify(answer) }));
+      `);
+      if (process.platform === "win32") {
+        writeFileSync(path.join(dir, "agent.cmd"), `@echo off\r\n"${process.execPath}" "%~dp0agent.mjs" %*\r\n`);
+      } else {
+        const launcher = path.join(dir, "agent");
+        writeFileSync(launcher, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
+        chmodSync(launcher, 0o755);
+      }
+      process.env.PATH = `${dir}${path.delimiter}${savedPath}`;
+      const cursor = classifyObservation({
+        spec: HARNESS_SPECS.find((spec) => spec.id === "cursor")!,
+        cliOnPath: true, cliHelp: "-p --model", version: "test", acpOnPath: false,
+      });
+      const result = await swarmDecideTool({
+        state: { note: 'Line one\nLine "two": 100% & <b>' },
+        questions: { ok: { type: "noul", instructions: "Holds?" } },
+        harnesses: ["cursor"], timeoutMs: 30000, dryRun: false,
+      }, [cursor]);
+      expect(result.votes[0].error).toBeUndefined();
+      expect(result).toMatchObject({ ok: true, model: "cursor:composer-2.5", answers: { ok: { type: "noul", noul: 0.9 } } });
+      expect(result.votes[0].answers!.ok).toMatchObject({ explanation: "--model composer-2.5 -p --mode=ask --output-format json" });
+    } finally {
+      process.env.PATH = savedPath;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30000);
 
   it("supports dryRun execution across mocked observations", async () => {
     const mockObs: HarnessObservation[] = [
