@@ -16,7 +16,7 @@ Run external CLI coding agents **through the synth-agent-swarm MCP server** — 
 ## Prerequisites
 
 - Sibling checkout: `../synthet-agent-swarm/agent-orchestrator` built (`npm install && npm run build` there once)
-- MCP server enabled in [`.cursor/mcp.example.json`](../../../.cursor/mcp.example.json) as **`cli-review`** (or user-level **`synthet-agent-swarm`**) and reloaded in Cursor
+- MCP server enabled in [`.cursor/mcp.example.json`](../../../.cursor/mcp.example.json) as **`cli-review`** (or user-level **`synth-agent-swarm`**; an older entry is called `synthet-agent-swarm`) and reloaded in Cursor
 
 ## Step 1 — Resolve MCP server
 
