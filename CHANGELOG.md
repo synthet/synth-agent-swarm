@@ -22,6 +22,8 @@
 - ACP errors keep the peer's code and message instead of a generic line.
 - ACP runs now apply the requested model through the session's model option, restore the previous default afterwards, and stop before any prompt if the model can't be confirmed. The model used to be dropped silently.
 - `swarm_decide`, its single-question tools and `swarm_structured` send the Cursor prompt on stdin. The Windows `agent.cmd` launcher refused every multi-line prompt.
+- The decision prompt shows number fields without quotes and asks for plain JSON numbers. A live Cursor reply had copied the quotes, so validation rejected it.
+- `cursor` gets 120 s by default, because the one measured live call took 32 s. `swarm_structured` now uses the same per-harness defaults as `swarm_decide`, so `agy` gets 120 s there too.
 
 ## [0.1.1] — 2026-10-22
 

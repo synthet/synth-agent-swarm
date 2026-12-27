@@ -14,7 +14,9 @@ import {
 } from "../services/structuredOutput.js";
 import type { HarnessId } from "../types.js";
 import {
+  DECIDE_MAX_TIMEOUT_MS,
   buildFastDecisionArgv,
+  decideTimeoutMs,
   fastObserveHarnesses,
   plannedStructuredVia,
   resolveLightweightModel,
@@ -40,7 +42,7 @@ export const swarmStructuredInputSchema = z.object({
   schema: z.record(z.string(), z.unknown()),
   harnesses: z.array(z.string().min(1).max(40)).max(6).optional(),
   model: z.string().min(1).max(200).optional(),
-  timeoutMs: z.number().int().positive().max(120000).optional().default(30000),
+  timeoutMs: z.number().int().positive().max(DECIDE_MAX_TIMEOUT_MS).optional(),
   dryRun: z.boolean().optional().default(false),
 });
 
@@ -169,7 +171,6 @@ export async function swarmStructuredTool(
 
   const workspaceRoot = getWorkspaceRoot();
   const config = loadConfig(workspaceRoot);
-  const timeoutMs = clampTimeout(input.timeoutMs ?? 30000, config);
   const sent = providerSchema(input.schema);
   const shapeHash = schemaHash(sent);
   const rawState = typeof input.state === "string" ? input.state : JSON.stringify(input.state ?? {}, null, 2);
@@ -209,7 +210,8 @@ export async function swarmStructuredTool(
         };
       }
       const vote = await runStructuredVote({
-        harness, observation: obs, prompt, schema: sent, shapeHash, model, timeoutMs, workspaceRoot,
+        harness, observation: obs, prompt, schema: sent, shapeHash, model, workspaceRoot,
+        timeoutMs: clampTimeout(decideTimeoutMs(harness, input.timeoutMs), config),
       });
       const common = {
         harness, model, durationMs: vote.durationMs, commandPreview: vote.commandPreview, structuredVia: vote.via,
