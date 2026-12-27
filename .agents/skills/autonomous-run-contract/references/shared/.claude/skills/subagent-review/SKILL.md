@@ -11,7 +11,7 @@ risk_class: high
 
 # Subagent review (MCP)
 
-Run external CLI coding agents **through the synthet-agent-swarm MCP server** — not by spawning `codex` / `gemini` / `claude` directly in the terminal.
+Run external CLI coding agents **through the synth-agent-swarm MCP server** — not by spawning `codex` / `gemini` / `claude` directly in the terminal.
 
 ## Prerequisites
 
@@ -20,7 +20,7 @@ Run external CLI coding agents **through the synthet-agent-swarm MCP server** �
 
 ## Step 1 — Resolve MCP server
 
-Before `CallMcpTool`, find the enabled server where `serverName` is `synthet-agent-swarm` (project key **`cli-review`**; user-level keys may also appear). Read tool schemas from `mcps/*/tools/swarm_search.json` and `swarm_run.json`. Prefer the **project** server so `WORKSPACE_ROOT` is this repo.
+Before `CallMcpTool`, find the enabled server where `serverName` is `synth-agent-swarm` or, in an older entry, `synthet-agent-swarm` (project key **`cli-review`**; user-level keys may also appear). Read tool schemas from `mcps/*/tools/swarm_search.json` and `swarm_run.json`. Prefer the **project** server so `WORKSPACE_ROOT` is this repo.
 
 ## Step 2 — Detect
 

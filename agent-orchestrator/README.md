@@ -32,7 +32,7 @@ After `npm run build`, configure Cursor MCP (project `.cursor/mcp.json`):
 ```json
 {
   "mcpServers": {
-    "synthet-agent-swarm": {
+    "synth-agent-swarm": {
       "command": "node",
       "args": ["agent-orchestrator/dist/index.js"],
       "env": {
