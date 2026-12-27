@@ -9,6 +9,7 @@
 
 ### Changed
 
+- The docs, skills, commands and examples register the MCP server as `synth-agent-swarm`, the name of its repository, and still accept the older `synthet-agent-swarm`. Rename an older entry together with the permission rules that name its tools (`mcp__synthet-agent-swarm__…`). The package and its command keep the name `synthet-agent-swarm`.
 - `claude` harness (CLI, ACP, and structured decisions) now runs on `ANTHROPIC_API_KEY` from the repo's git-ignored `.env` (or `SWARM_ENV_FILE` / environment) and fails closed instead of falling back to subscription quota.
 - Gemini CLI is retired from default runs, because Google refuses personal sign-in. Naming it still runs it.
 - Cursor uses ACP under `auto` when a model is set.

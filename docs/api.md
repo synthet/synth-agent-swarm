@@ -1,6 +1,6 @@
 # synthet-agent-swarm API
 
-The MCP server name is `synthet-agent-swarm`. Tools are read-only judges. `allowWrites` stays off. An ACP session that asks to edit files or run a shell is denied. This server does not call Jev and does not render images.
+Register the MCP server as `synth-agent-swarm`. An older entry is called `synthet-agent-swarm`: rename it instead of adding a second one, and change the permission rules that name its tools (`mcp__synthet-agent-swarm__…`). In its `initialize` answer the server still calls itself `synthet-agent-swarm`. Tools are read-only judges. `allowWrites` stays off. An ACP session that asks to edit files or run a shell is denied. This server does not call Jev and does not render images.
 
 Votes are evidence. A field is agreed only when at least two judges share a strict majority. Ties and single votes stay disputed.
 

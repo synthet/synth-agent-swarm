@@ -46,7 +46,7 @@ old PATH and won't see the agents.
 - Outputs land in the **consumer repo's `.agent-runs/`** (gitignored).
 - **Never pass secrets, `secrets.json`, or a full `config.json`** in task
   payloads.
-- Integration: Cursor user MCP `synthet-agent-swarm`, or a project `cli-review`
+- Integration: Cursor user MCP `synth-agent-swarm`, or a project `cli-review`
   key.
 
 ## Structured output differs by harness (2026-12-06)
