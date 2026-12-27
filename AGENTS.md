@@ -7,7 +7,7 @@ Code review remains available as `mode: "review"`. The image-scoring usage this 
 ## Prerequisites
 
 1. Build and test the server in `agent-orchestrator/`: `npm install`, `npm run build`, `npm test`
-2. Enable MCP: project `.cursor/mcp.json` (git-ignored) and/or global `~/.cursor/mcp.json` with `synthet-agent-swarm`
+2. Enable MCP: project `.cursor/mcp.json` (git-ignored) and/or global `~/.cursor/mcp.json` with `synth-agent-swarm`. An older entry is called `synthet-agent-swarm`: rename it instead of adding a second one
 3. Reload MCP in Cursor (Settings -> Tools & MCP)
 
 MCP tools: `swarm_search`, `swarm_run`, `swarm_sessions`, `swarm_panel`, `swarm_decide`, `swarm_choice`, `swarm_score`, `swarm_noul`, `swarm_system_one`, `swarm_structured`. See [docs/api.md](docs/api.md).

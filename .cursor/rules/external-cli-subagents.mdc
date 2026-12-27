@@ -1,5 +1,5 @@
 ---
-description: Use synthet-agent-swarm MCP for read-only LLM judge swarms and code reviews; no secrets, no raw codex/agy/claude/agent shell by default.
+description: Use synth-agent-swarm MCP for read-only LLM judge swarms and code reviews; no secrets, no raw codex/agy/claude/agent shell by default.
 alwaysApply: true
 ---
 
@@ -9,14 +9,14 @@ External CLI agents are **read-only judges**. `swarm_run` runs one shared judgem
 
 ## How to invoke
 
-- Use MCP server **synthet-agent-swarm** tools only:
+- Use MCP server **synth-agent-swarm** tools only (older entries: **synthet-agent-swarm**):
   - `swarm_search` - harness catalog. Optional `query`
   - `swarm_run` - one task. Omit `harnesses` for every available harness
   - `swarm_panel` - manifest workflow. Does not call Jev
   - `swarm_sessions` - runs and harness sessions
   - `swarm_decide`, `swarm_choice`, `swarm_score`, `swarm_noul`, `swarm_system_one` - typed text questions on a local harness. Not the paid Jev service
   - `swarm_structured` - one judgement whose reply must match your strict JSON Schema. Validated locally; authorizes nothing
-- Server identifier for `CallMcpTool` may be `user-synthet-agent-swarm` or `project-0-synthet-agent-swarm-synthet-agent-swarm`; confirm via enabled MCP / `SERVER_METADATA.json` (`serverName`: `synthet-agent-swarm`).
+- Server identifier for `CallMcpTool` may be `user-synth-agent-swarm` or `project-0-<folder>-synth-agent-swarm`, with `synthet-agent-swarm` in place of `synth-agent-swarm` for an older entry; confirm via enabled MCP / `SERVER_METADATA.json` (`serverName`: `synth-agent-swarm`, older `synthet-agent-swarm`).
 - Read tool schemas under `mcps/*/tools/` before calling.
 
 ## Do not

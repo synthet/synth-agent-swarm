@@ -1,6 +1,6 @@
 # Swarm
 
-One entry point for read-only judge harnesses. Use the `synthet-agent-swarm` MCP server. Do not spawn `codex`, `agy`, `claude`, `gemini`, or `agent` in the terminal unless the user explicitly asks to bypass the orchestrator.
+One entry point for read-only judge harnesses. Use the `synth-agent-swarm` MCP server (older entries: `synthet-agent-swarm`). Do not spawn `codex`, `agy`, `claude`, `gemini`, or `agent` in the terminal unless the user explicitly asks to bypass the orchestrator.
 
 ## Inputs
 
