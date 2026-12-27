@@ -106,12 +106,14 @@ describe("swarmDecide", () => {
     expect(DECIDE_PREFERRED_ORDER).toEqual(["claude", "codex", "ant", "agy", "cursor", "grok", "gemini"]);
   });
 
-  it("defaults to 30 s, and to 120 s for agy, which starts answering late", () => {
+  it("defaults to 30 s, and to 120 s for agy and cursor, which answer later", () => {
     const parsed = swarmDecideInputSchema.parse({ state: "x", questions: { n: { type: "noul" } } });
     expect(parsed.timeoutMs).toBeUndefined();
     expect(decideTimeoutMs("claude", parsed.timeoutMs)).toBe(30000);
     expect(decideTimeoutMs("agy", parsed.timeoutMs)).toBe(120000);
     expect(decideTimeoutMs("agy", 5000)).toBe(5000);
+    expect(decideTimeoutMs("cursor", parsed.timeoutMs)).toBe(120000);
+    expect(decideTimeoutMs("cursor", 5000)).toBe(5000);
     expect(swarmDecideInputSchema.safeParse({ ...parsed, timeoutMs: 120000 }).success).toBe(true);
     expect(swarmDecideInputSchema.safeParse({ ...parsed, timeoutMs: 120001 }).success).toBe(false);
   });
@@ -133,7 +135,26 @@ describe("swarmDecide", () => {
     const prompt = buildDecisionPrompt("{}", { pick: { type: "choice", criteria: { allow: "Run", deny: "Stop" } } });
     expect(prompt).toContain('q0 (question "pick", choice)');
     expect(prompt).toContain("0 = allow: Run");
-    expect(prompt).toContain('"probs":{"o0":"<0..1>","o1":"<0..1>"}');
+    expect(prompt).toContain('"probs":{"o0":<number 0..1>,"o1":<number 0..1>}');
+  });
+
+  it("shows number fields without quotes, and still rejects quoted numbers", () => {
+    // A live Cursor reply copied the quotes of the example shape ("p":"1.0") and failed validation.
+    const questions = {
+      n: { type: "noul" as const },
+      c: { type: "choice" as const, criteria: ["one", "two", "three"] },
+      s: { type: "score" as const, criteria: ["low", "high"] },
+    };
+    const shape = buildDecisionPrompt("{}", questions).split("\n").find((line) => line.startsWith('{"answers":'))!;
+    expect(shape).toBe(
+      '{"answers":{"q0":{"p":<number 0..1>,"why":"<short reason>"},'
+        + '"q1":{"choice":<integer 0..2>,"probs":{"o0":<number 0..1>,"o1":<number 0..1>,"o2":<number 0..1>},"why":"<short reason>"},'
+        + '"q2":{"score":<integer 0..1>,"probs":{"s0":<number 0..1>,"s1":<number 0..1>},"why":"<short reason>"}}}',
+    );
+    const filled = shape.replace(/<(?:number|integer) [^>]*>/g, "1");
+    expect(normalizeAnswers(JSON.parse(filled), questions)).not.toBeNull();
+    const quoted = shape.replace(/<(?:number|integer) [^>]*>/g, '"1"');
+    expect(normalizeAnswers(JSON.parse(quoted), questions)).toBeNull();
   });
 
   it("gets a validated answer through a real agent launcher with a multi-line prompt", async () => {

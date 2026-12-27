@@ -152,7 +152,7 @@ Fast, zero-tool Jev-compatible structured decision engine (`noul`, `choice`, `sc
 | `questions` | Map of question IDs to `{ type: "noul" \| "choice" \| "score", instructions?: string, criteria?: string[] \| Record<string, string> }`. `choice` and `score` need non-empty `criteria`. |
 | `harnesses` | Optional array of harness IDs. Defaults to the first available of `claude`, `codex`, `ant`, `agy`, `cursor`, `grok`, `gemini`. Several harnesses run in parallel and aggregate. |
 | `model` | Optional model override (defaults to `"lightweight"` per-harness flash model). |
-| `timeoutMs` | Default 30000 ms, or 120000 for `agy`; max 120000. A value you pass applies to every harness. `agy` took 46–63 s per call when measured (agy 1.6.4, 2026-12-24), with 27–38 s of that between sending the prompt and the first model reply. The cause of that gap is unknown. The claude CLI alone takes 8–13 s per call. For about 4 s, pass `harnesses: ["ant"]` (paid API). |
+| `timeoutMs` | Default 30000 ms, or 120000 for `agy` and `cursor`; max 120000. A value you pass applies to every harness. `agy` took 46–63 s per call when measured (agy 1.6.4, 2026-12-24), with 27–38 s of that between sending the prompt and the first model reply. The cause of that gap is unknown. `cursor` took 32 s in the one call measured (CLI 2.0.25, 2026-12-27). The claude CLI alone takes 8–13 s per call. For about 4 s, pass `harnesses: ["ant"]` (paid API). |
 | `dryRun` | Default false. |
 
 ### Structured output
@@ -198,7 +198,7 @@ One zero-tool judgement whose reply must match a caller's JSON Schema. It runs t
 | `instructions` | Required task text. |
 | `schema` | Required. Portable strict subset, at most 8 KB (claude carries it in argv twice, and Windows caps a command line near 32K): one `type` per node, every property in `required`, `additionalProperties: false` on every object; `enum`, `const`, `items`, `minimum`, `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems`, `description`, `title`. Anything else, such as `anyOf` or `format`, is rejected before any run. |
 | `harnesses`, `model`, `dryRun` | Optional. |
-| `timeoutMs` | Default 30000, max 120000. |
+| `timeoutMs` | Same defaults and maximum as `swarm_decide`. |
 
 Range keywords are removed from the copy sent to providers and checked locally. The response is `{ ok, dryRun, schemaVersion: "swarm-structured/1", requestId, durationMs, votes, agreement, note }`. Each vote has `structuredVia`, `value` when valid, and `failure`/`error` otherwise. `agreement` covers enum and boolean leaves outside arrays: a value is agreed only by a strict majority of at least two valid votes. Free text is not aggregated.
 
