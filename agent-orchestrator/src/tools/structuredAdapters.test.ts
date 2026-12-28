@@ -16,6 +16,7 @@ vi.mock("../services/commandRunner.js", async (original) => {
 import type { HarnessObservation } from "../harness/registry.js";
 import { HARNESS_SPECS } from "../harness/registry.js";
 import { runCommand } from "../services/commandRunner.js";
+import { wrapWindowsCmdInvocation } from "../services/resolveExecutable.js";
 import type { CommandRunResult, HarnessId } from "../types.js";
 import {
   buildFastDecisionArgv,
@@ -26,6 +27,7 @@ import {
   swarmDecideTool,
 } from "./swarmDecide.js";
 import { swarmNoulTool } from "./swarmJev.js";
+import { swarmStructuredInputSchema, swarmStructuredTool } from "./swarmStructured.js";
 
 function fixture(name: string): string {
   return readFileSync(new URL(`./__fixtures__/structured/${name}`, import.meta.url), "utf8");
@@ -112,6 +114,16 @@ describe("buildFastDecisionArgv", () => {
     expect(ant.argv).toContain("856");
   });
 
+  it("sends the Cursor prompt on stdin, so agent.cmd can start with a multi-line prompt", () => {
+    const prompt = 'Line one\nLine "two" & 100% <three>';
+    const command = buildFastDecisionArgv("cursor", observation("cursor"), prompt, "W", "composer-2.5");
+    expect(command.stdin).toBe(prompt);
+    expect(command.argv).toEqual(["agent", "--model", "composer-2.5", "-p", "--mode=ask", "--output-format", "json"]);
+    expect(() => wrapWindowsCmdInvocation("agent.cmd", command.argv.slice(1), {})).not.toThrow();
+    // The batch guard itself stays: the same prompt as an argument is still refused.
+    expect(() => wrapWindowsCmdInvocation("agent.cmd", ["-p", prompt], {})).toThrow(/batch launcher/);
+  });
+
   it("keeps cursor and gemini prompt-only", () => {
     for (const id of ["cursor", "gemini"] as const) {
       const command = buildFastDecisionArgv(id, observation(id), "P", "W", "m", structured);
@@ -122,15 +134,33 @@ describe("buildFastDecisionArgv", () => {
 });
 
 describe("decision time limits", () => {
-  it("gives agy 120 s and the other harnesses 30 s when the caller names no limit", async () => {
+  it("gives agy and cursor 120 s and the other harnesses 30 s when the caller names no limit", async () => {
     vi.mocked(runCommand).mockReset().mockResolvedValue(run("", 1));
-    const observations = [observation("agy"), observation("codex")];
+    const observations = [observation("agy"), observation("codex"), observation("cursor")];
     await swarmDecideTool({
-      state: "x", questions: { n: { type: "noul" } }, harnesses: ["agy", "codex"], dryRun: false,
+      state: "x", questions: { n: { type: "noul" } }, harnesses: ["agy", "codex", "cursor"], dryRun: false,
     }, observations);
     await swarmNoulTool({ state: "x", instructions: "Holds?", harnesses: ["agy"], dryRun: false, question_id: "answer" }, observations);
     const limits = vi.mocked(runCommand).mock.calls.map(([call]) => [call.argv[0], call.timeoutMs]);
-    expect(limits).toEqual([["agy", 120000], ["codex", 30000], ["agy", 120000]]);
+    expect(limits).toEqual([["agy", 120000], ["codex", 30000], ["agent", 120000], ["agy", 120000]]);
+  });
+
+  it("gives swarm_structured the same limits, and lets the caller's limit win", async () => {
+    vi.mocked(runCommand).mockReset().mockResolvedValue(run("", 1));
+    const harnesses = ["agy", "codex", "cursor"];
+    const observations = [observation("agy"), observation("codex"), observation("cursor")];
+    const request = {
+      state: "x", instructions: "Holds?", harnesses,
+      schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"], additionalProperties: false },
+    };
+    // Parsed first, because the MCP server fills in schema defaults before the tool runs.
+    await swarmStructuredTool(swarmStructuredInputSchema.parse(request), observations);
+    await swarmStructuredTool(swarmStructuredInputSchema.parse({ ...request, timeoutMs: 5000 }), observations);
+    const limits = vi.mocked(runCommand).mock.calls.map(([call]) => [call.argv[0], call.timeoutMs]);
+    expect(limits).toEqual([
+      ["agy", 120000], ["codex", 30000], ["agent", 120000],
+      ["agy", 5000], ["codex", 5000], ["agent", 5000],
+    ]);
   });
 });
 

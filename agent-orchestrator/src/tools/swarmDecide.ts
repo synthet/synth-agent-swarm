@@ -74,8 +74,10 @@ export const DECIDE_DEFAULT_TIMEOUT_MS = 30000;
  * sending the prompt and the first model reply. The cause of that gap is unknown.
  * agy's changelog says one-shot runs block until MCP servers load, but the logs
  * don't show that this is the reason.
+ * The one measured live cursor call took 32 s on 2026-12-27 (merged Cursor and
+ * Grok CLI 2.0.25), of which the CLI counted 21 s for the model.
  */
-const DECIDE_HARNESS_TIMEOUT_MS: Partial<Record<HarnessId, number>> = { agy: 120000 };
+const DECIDE_HARNESS_TIMEOUT_MS: Partial<Record<HarnessId, number>> = { agy: 120000, cursor: 120000 };
 
 /** Longest limit a caller can ask for. */
 export const DECIDE_MAX_TIMEOUT_MS = 120000;
@@ -187,19 +189,19 @@ function describeQuestion(key: string, id: string, spec: QuestionSpec, options: 
   return lines;
 }
 
+/**
+ * The reply shape as text, not valid JSON: number placeholders carry no quotes.
+ * A model without a schema flag copies quotes it sees ("p":"1.0"), and the
+ * validator rejects numbers sent as strings.
+ */
 function skeletonFor(compiled: CompiledDecisionSchema): string {
-  const answers: Record<string, unknown> = {};
-  for (const entry of compiled.index) {
-    if (entry.type === "noul") {
-      answers[entry.key] = { p: "<0..1>", why: "<short reason>" };
-      continue;
-    }
+  const answers = compiled.index.map((entry) => {
+    if (entry.type === "noul") return `"${entry.key}":{"p":<number 0..1>,"why":"<short reason>"}`;
     const prefix = entry.type === "choice" ? "o" : "s";
-    const probs: Record<string, string> = {};
-    entry.options.forEach((_, i) => { probs[`${prefix}${i}`] = "<0..1>"; });
-    answers[entry.key] = { [entry.type]: `<index 0..${entry.options.length - 1}>`, probs, why: "<short reason>" };
-  }
-  return JSON.stringify({ answers });
+    const probs = entry.options.map((_, i) => `"${prefix}${i}":<number 0..1>`).join(",");
+    return `"${entry.key}":{"${entry.type}":<integer 0..${entry.options.length - 1}>,"probs":{${probs}},"why":"<short reason>"}`;
+  });
+  return `{"answers":{${answers.join(",")}}}`;
 }
 
 /**
@@ -228,6 +230,7 @@ export function buildDecisionPrompt(
     "",
     "Respond with ONLY one JSON object of this shape, using indexes, not labels:",
     skeletonFor(compiled),
+    "Write every number and integer as a plain JSON number, never as a string in quotes.",
     "Every key shown is required. Add no other keys. Do not wrap in markdown fences or add prose.",
   ].join("\n");
 }
@@ -287,9 +290,11 @@ export function buildFastDecisionArgv(
     return { argv, stdin: prompt, via };
   }
   if (harness === "cursor") {
+    // On Windows agent is a batch launcher, which refuses a multi-line argument.
+    // Without a prompt argument, print mode reads the prompt from stdin.
     const flag = observation.promptFlag ?? "-p";
-    const base = ["agent", flag, prompt, "--mode=ask", "--output-format", "json"];
-    return { argv: observation.modelFlag ? applyModel(base, "cursor", model) : base, via };
+    const base = ["agent", flag, "--mode=ask", "--output-format", "json"];
+    return { argv: observation.modelFlag ? applyModel(base, "cursor", model) : base, stdin: prompt, via };
   }
   if (harness === "ant") {
     return {
